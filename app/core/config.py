@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_port: int = 8000
 
+    # Env: ``DATABASE_URL``. Used for every DB access (``app.db.session`` → ``get_db`` / lifespan / scripts).
     database_url: str = "postgresql+asyncpg://app_user:app_password@localhost:5432/ticket_db"
     redis_url: str = "redis://localhost:6379/0"
 

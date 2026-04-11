@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
+from app.core.database_url import normalize_async_database_url
 from main import app
 
 
@@ -17,7 +18,8 @@ def client() -> TestClient:
 
 def _postgres_dsn_for_asyncpg() -> str:
     """Same server as the app, without SQLAlchemy's pool (avoids cross-event-loop issues)."""
-    return settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+    n = normalize_async_database_url(settings.database_url)
+    return n.replace("postgresql+asyncpg://", "postgresql://", 1)
 
 
 async def _set_user_role_standalone(email: str, role: str) -> None:
