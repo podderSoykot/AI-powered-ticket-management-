@@ -79,3 +79,4 @@ Thumbs.db
 
 .env.example
 *.env.example
+!Frontend/.env.example
