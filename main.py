@@ -1,0 +1,52 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
+
+from app.api.v1.router import api_router
+from app.core.config import settings
+from app.db.base import Base
+from app.db.bootstrap_admin import ensure_bootstrap_admin
+from app.db.ensure_schema import (
+    ensure_buses_registration_columns,
+    ensure_transport_bookings_segment_columns,
+)
+from app.db.session import engine
+from app.features.tickets import model as _ticket_model  # noqa: F401
+from app.features.transport import models as _transport_models  # noqa: F401
+from app.features.users import model as _user_model  # noqa: F401
+from app.services.cache import redis_client
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+        await ensure_buses_registration_columns(conn)
+        await ensure_transport_bookings_segment_columns(conn)
+    await ensure_bootstrap_admin()
+    yield
+    await redis_client.aclose()
+    await engine.dispose()
+
+
+app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list(),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+app.include_router(api_router)
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse(url="/docs", status_code=307)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "service": settings.app_name}
