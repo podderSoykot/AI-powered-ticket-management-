@@ -1,0 +1,57 @@
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+
+export function Layout() {
+  const { user, logout } = useAuth();
+  const { pathname } = useLocation();
+  const wideMain = pathname.startsWith("/admin");
+
+  return (
+    <div className="app-shell">
+      <header className="top-nav">        <Link to="/" className="brand">
+          <span className="brand-mark" />
+          BusTickets
+        </Link>
+        <nav className="nav-links">
+          <NavLink to="/" end>
+            Search
+          </NavLink>
+          {user && (
+            <NavLink to="/bookings">My bookings</NavLink>
+          )}
+          {user?.role === "admin" && (
+            <NavLink to="/admin">Admin</NavLink>
+          )}
+        </nav>
+        <div className="nav-auth">
+          {user ? (
+            <>
+              <span className="user-pill" title={user.email}>
+                {user.full_name}
+                <small>{user.role}</small>
+              </span>
+              <button type="button" className="btn ghost" onClick={() => logout()}>
+                Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="btn ghost">
+                Log in
+              </Link>
+              <Link to="/register" className="btn primary">
+                Sign up
+              </Link>
+            </>
+          )}
+        </div>
+      </header>
+      <main className={wideMain ? "main-content main-wide" : "main-content"}>
+        <Outlet />
+      </main>      <footer className="site-footer">
+        API docs: <a href="http://127.0.0.1:8000/docs">/docs</a> · Dev proxy{" "}
+        <code>/api</code> → FastAPI
+      </footer>
+    </div>
+  );
+}
