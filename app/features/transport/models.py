@@ -80,11 +80,35 @@ class Booking(Base):
     payment_status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
     boarding_stop: Mapped[str | None] = mapped_column(String(255), nullable=True)
     alight_stop: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sold_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    agent_commission_bdt: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
 
     trip: Mapped["Trip"] = relationship(back_populates="bookings")
     lines: Mapped[list["BookingLine"]] = relationship(
         back_populates="booking", cascade="all, delete-orphan"
+    )
+
+
+class AgentCommissionPayoutRequest(Base):
+    """Agent asks admin to release earned counter-sale commission (cash confirmations)."""
+
+    __tablename__ = "agent_commission_payout_requests"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    agent_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False, index=True)
+    amount_bdt: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    agent_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), default="pending", nullable=False, index=True
+    )  # pending | paid | rejected
+    admin_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    resolved_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
 
 

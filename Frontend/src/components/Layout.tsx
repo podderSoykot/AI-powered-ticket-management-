@@ -17,19 +17,28 @@ export function Layout() {
             Search
           </NavLink>
           {user && (
-            <NavLink to="/bookings">My bookings</NavLink>
+            <>
+              <NavLink to="/bookings">My bookings</NavLink>
+              <NavLink to="/profile">Profile</NavLink>
+            </>
           )}
           {user?.role === "admin" && (
             <NavLink to="/admin">Admin</NavLink>
+          )}
+          {(user?.role === "agent" || user?.role === "admin") && (
+            <>
+              <NavLink to="/agent/desk">Agent desk</NavLink>
+              <NavLink to="/agent/account">Account</NavLink>
+            </>
           )}
         </nav>
         <div className="nav-auth">
           {user ? (
             <>
-              <span className="user-pill" title={user.email}>
+              <Link to="/profile" className="user-pill" title={`Profile — ${user.email}`}>
                 {user.full_name}
                 <small>{user.role}</small>
-              </span>
+              </Link>
               <button type="button" className="btn ghost" onClick={() => logout()}>
                 Log out
               </button>

@@ -25,8 +25,12 @@ services:
     container_name: ticket_api
     env_file:
       - .env
+    environment:
+      MEDIA_ROOT: /app/uploads
     ports:
       - "8000:8000"
+    volumes:
+      - api_uploads:/app/uploads
     depends_on:
       - postgres
       - redis
@@ -35,3 +39,4 @@ services:
 volumes:
   pg_data:
   redis_data:
+  api_uploads:

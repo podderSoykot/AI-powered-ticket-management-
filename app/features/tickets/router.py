@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_roles
 from app.db.session import get_db
-from app.features.ai.service import classify_ticket
+from app.features.ai.service import classify_support_ticket
 from app.features.tickets.model import Ticket
 from app.features.tickets.schemas import TicketCreate, TicketOut, TicketUpdateStatus
 from app.features.users.model import User
@@ -93,18 +93,34 @@ async def create_ticket(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    ai_result = await classify_ticket(payload.description)
     booking_details = _build_booking_details(payload)
     full_description = payload.description
     if booking_details:
         full_description = f"{payload.description}\n\n--- Booking Details ---\n{booking_details}"
 
+    ai = await classify_support_ticket(
+        title=payload.title,
+        description=payload.description,
+        structured_context=booking_details or None,
+        form_bus_operator=payload.bus_operator_name,
+        form_from=payload.from_location,
+        form_to=payload.to_location,
+        form_journey_date=payload.journey_date,
+    )
+    entities = ai.extracted.model_dump()
+
     ticket = Ticket(
         title=payload.title,
         description=full_description,
         created_by=current_user.id,
-        category=ai_result["category"],
-        priority=ai_result["priority"],
+        category=ai.primary_category,
+        priority=ai.priority,
+        ai_labels=ai.labels_as_strings(),
+        ai_sentiment=ai.sentiment,
+        routing_department=ai.department,
+        ai_entities=entities,
+        ai_confidence=float(ai.confidence),
+        ai_model_used=ai.model_used,
     )
     db.add(ticket)
     await db.commit()

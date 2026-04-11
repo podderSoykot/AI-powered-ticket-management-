@@ -1,12 +1,15 @@
+import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from sqlalchemy import func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import require_roles
+from app.core.config import settings
 from app.core.security import get_password_hash
 from app.db.session import get_db
 from app.features.tickets.model import Ticket
@@ -17,10 +20,26 @@ from app.features.transport.schemas import (
     BookingAdminListResponse,
     BookingAdminRow,
 )
-from app.features.users.model import User
-from app.features.users.schemas import StaffUserCreate, UserOut, UserRolePatch
+from app.features.users.model import AgentProfile, User
+from app.features.users.schemas import (
+    AgentPhotoUploadOut,
+    StaffUserCreate,
+    UserAdminUpdate,
+    UserOut,
+    UserRolePatch,
+)
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+_MAX_AGENT_PHOTO_BYTES = 2 * 1024 * 1024
+_ALLOWED_AGENT_PHOTO_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+
+
+async def _user_out(db: AsyncSession, user_id: int) -> User:
+    row = await db.execute(
+        select(User).options(selectinload(User.agent_profile)).where(User.id == user_id)
+    )
+    return row.scalar_one()
 
 
 def _route_label(route: Route) -> str:
@@ -47,6 +66,14 @@ async def dashboard(
         select(func.count(Ticket.id)).where(Ticket.priority.in_(["high", "critical"]))
     )
 
+    dept_label = func.coalesce(Ticket.routing_department, literal("unclassified"))
+    dept_rows = await db.execute(select(dept_label, func.count(Ticket.id)).group_by(dept_label))
+    tickets_by_department = {row[0]: int(row[1]) for row in dept_rows.all()}
+
+    sent_label = func.coalesce(Ticket.ai_sentiment, literal("unknown"))
+    sent_rows = await db.execute(select(sent_label, func.count(Ticket.id)).group_by(sent_label))
+    tickets_by_sentiment = {row[0]: int(row[1]) for row in sent_rows.all()}
+
     now = datetime.utcnow()
     total_buses = await db.scalar(select(func.count(Bus.id)))
     total_routes = await db.scalar(select(func.count(Route.id)))
@@ -72,6 +99,10 @@ async def dashboard(
         "total_tickets": total_tickets or 0,
         "open_tickets": open_tickets or 0,
         "high_priority_tickets": high_priority_tickets or 0,
+        "ticket_insights": {
+            "by_department": tickets_by_department,
+            "by_sentiment": tickets_by_sentiment,
+        },
         "users": {
             "total": total_users or 0,
             "admins": users_admin or 0,
@@ -102,8 +133,47 @@ async def admin_list_users(
     stmt = select(User).order_by(User.id)
     if role:
         stmt = stmt.where(User.role == role.strip())
-    rows = await db.execute(stmt)
-    return list(rows.scalars().all())
+    rows = await db.execute(stmt.options(selectinload(User.agent_profile)))
+    return list(rows.scalars().unique().all())
+
+
+@router.post("/uploads/agent-photo", response_model=AgentPhotoUploadOut)
+async def admin_upload_agent_photo(
+    file: UploadFile = File(...),
+    _: User = Depends(require_roles("admin")),
+):
+    """Save a profile photo from the admin's device; returns a path to store on the agent profile."""
+    if not file.filename:
+        raise HTTPException(status_code=400, detail="Missing file name")
+    suffix = Path(file.filename).suffix.lower()
+    if suffix not in _ALLOWED_AGENT_PHOTO_EXTS:
+        raise HTTPException(
+            status_code=400, detail="Allowed image types: JPEG, PNG, WebP",
+        )
+    ctype = (file.content_type or "").lower()
+    if not ctype.startswith("image/"):
+        raise HTTPException(status_code=400, detail="File must be an image")
+
+    data = await file.read()
+    if len(data) > _MAX_AGENT_PHOTO_BYTES:
+        raise HTTPException(status_code=413, detail="Image too large (max 2 MB)")
+
+    if data.startswith(b"\xff\xd8\xff"):
+        pass
+    elif data.startswith(b"\x89PNG\r\n\x1a\n"):
+        pass
+    elif len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        pass
+    else:
+        raise HTTPException(status_code=400, detail="Unrecognized image data (JPEG, PNG, or WebP)")
+
+    stored_suffix = ".jpg" if suffix == ".jpeg" else suffix
+    name = f"{uuid.uuid4()}{stored_suffix}"
+    dest = settings.agent_photos_path / name
+    settings.agent_photos_path.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(data)
+    url = f"/api/v1/media/agent-photos/{name}"
+    return AgentPhotoUploadOut(profile_image_url=url)
 
 
 @router.post("/users/staff", response_model=UserOut)
@@ -123,9 +193,24 @@ async def admin_create_staff_user(
         hashed_password=get_password_hash(payload.password),
     )
     db.add(user)
+    await db.flush()
+    if payload.role == "agent" and payload.agent_profile is not None:
+        ap = payload.agent_profile
+        db.add(
+            AgentProfile(
+                user_id=user.id,
+                profile_image_url=ap.profile_image_url.strip(),
+                national_id=ap.national_id.strip(),
+                date_of_birth=ap.date_of_birth,
+                voter_id=ap.voter_id.strip(),
+                area=ap.area.strip(),
+                thana=ap.thana.strip(),
+                post_office=ap.post_office.strip(),
+                mobile_number=ap.mobile_number.strip(),
+            )
+        )
     await db.commit()
-    await db.refresh(user)
-    return user
+    return await _user_out(db, user.id)
 
 
 @router.patch("/users/{user_id}/role", response_model=UserOut)
@@ -145,6 +230,15 @@ async def admin_update_user_role(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
+    if payload.role == "agent" and user.role == "customer":
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Passenger accounts cannot be promoted to agent here. "
+                "Create a dedicated agent login from Admin → Users with the full agent profile."
+            ),
+        )
+
     if user.role == "admin" and payload.role != "admin":
         admin_count = await db.scalar(select(func.count(User.id)).where(User.role == "admin"))
         if (admin_count or 0) <= 1:
@@ -153,10 +247,116 @@ async def admin_update_user_role(
                 detail="Cannot remove the last admin account.",
             )
 
+    if user.role == "agent" and payload.role != "agent":
+        prof = await db.get(AgentProfile, user_id)
+        if prof is not None:
+            await db.delete(prof)
+
     user.role = payload.role
     await db.commit()
-    await db.refresh(user)
-    return user
+    return await _user_out(db, user_id)
+
+
+@router.patch("/users/{user_id}", response_model=UserOut)
+async def admin_update_user(
+    user_id: int,
+    payload: UserAdminUpdate,
+    _: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.email is not None:
+        new_email = str(payload.email).strip()
+        clash = await db.execute(
+            select(User).where(User.email == new_email, User.id != user_id)
+        )
+        if clash.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Email already registered")
+        user.email = new_email
+
+    if payload.full_name is not None:
+        user.full_name = payload.full_name.strip()
+
+    if payload.password is not None:
+        user.hashed_password = get_password_hash(payload.password)
+
+    if payload.agent_profile is not None:
+        ap_patch = payload.agent_profile.model_dump(exclude_unset=True)
+        if not ap_patch:
+            raise HTTPException(
+                status_code=400,
+                detail="agent_profile must include at least one field to change",
+            )
+        if user.role != "agent":
+            raise HTTPException(
+                status_code=400,
+                detail="agent_profile updates apply only to users with the agent role",
+            )
+        prof = await db.get(AgentProfile, user_id)
+        if prof is None:
+            raise HTTPException(
+                status_code=400,
+                detail="This agent has no profile record; recreate the account or contact support.",
+            )
+        for key, val in ap_patch.items():
+            if val is None:
+                continue
+            setattr(prof, key, val)
+
+    await db.commit()
+    return await _user_out(db, user_id)
+
+
+@router.delete("/users/{user_id}", status_code=204)
+async def admin_delete_user(
+    user_id: int,
+    current_user: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot delete your own account while logged in.",
+        )
+
+    user = await db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if user.role == "admin":
+        admin_count = await db.scalar(select(func.count(User.id)).where(User.role == "admin"))
+        if (admin_count or 0) <= 1:
+            raise HTTPException(
+                status_code=400,
+                detail="Cannot delete the last admin account.",
+            )
+
+    booking_count = await db.scalar(
+        select(func.count(TransportBooking.id)).where(TransportBooking.user_id == user_id)
+    )
+    if booking_count:
+        raise HTTPException(
+            status_code=400,
+            detail="User has transport bookings; remove or reassign bookings before delete.",
+        )
+
+    ticket_count = await db.scalar(
+        select(func.count(Ticket.id)).where(
+            or_(Ticket.created_by == user_id, Ticket.assigned_to == user_id)
+        )
+    )
+    if ticket_count:
+        raise HTTPException(
+            status_code=400,
+            detail="User is linked to support tickets; reassign or delete those tickets first.",
+        )
+
+    await db.delete(user)
+    await db.commit()
+    return Response(status_code=204)
 
 
 # --- Transport: operations desk (brainstorm: all bookings, payment reconciliation) ---
