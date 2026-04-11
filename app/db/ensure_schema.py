@@ -4,10 +4,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from app.core.config import settings
+from app.core.database_url import is_postgres_backend
 
 
 async def ensure_buses_registration_columns(conn: AsyncConnection) -> None:
-    if "postgresql" not in settings.database_url.lower():
+    if not is_postgres_backend(settings.database_url):
         return
     await conn.execute(
         text(
@@ -24,7 +25,7 @@ async def ensure_buses_registration_columns(conn: AsyncConnection) -> None:
 async def ensure_transport_bookings_segment_columns(conn: AsyncConnection) -> None:
     """Add optional boarding/alight columns for stop-to-stop bookings (older DBs)."""
     url = settings.database_url.lower()
-    if "postgresql" in url:
+    if is_postgres_backend(settings.database_url):
         await conn.execute(
             text(
                 "ALTER TABLE transport_bookings ADD COLUMN IF NOT EXISTS boarding_stop VARCHAR(255)"
@@ -52,7 +53,7 @@ async def ensure_transport_bookings_segment_columns(conn: AsyncConnection) -> No
 async def ensure_transport_bookings_agent_columns(conn: AsyncConnection) -> None:
     """Agent sale attribution + commission (older DBs)."""
     url = settings.database_url.lower()
-    if "postgresql" in url:
+    if is_postgres_backend(settings.database_url):
         await conn.execute(
             text(
                 "ALTER TABLE transport_bookings ADD COLUMN IF NOT EXISTS sold_by_user_id INTEGER"
@@ -82,7 +83,7 @@ async def ensure_transport_bookings_agent_columns(conn: AsyncConnection) -> None
 async def ensure_users_avatar_url_column(conn: AsyncConnection) -> None:
     """Profile photo URL for any user (customers + staff); served under /media/user-avatars/…"""
     url = settings.database_url.lower()
-    if "postgresql" in url:
+    if is_postgres_backend(settings.database_url):
         await conn.execute(
             text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(2048)")
         )
@@ -97,7 +98,7 @@ async def ensure_users_avatar_url_column(conn: AsyncConnection) -> None:
 async def ensure_tickets_ai_columns(conn: AsyncConnection) -> None:
     """AI classification fields on support tickets (older DBs)."""
     url = settings.database_url.lower()
-    if "postgresql" in url:
+    if is_postgres_backend(settings.database_url):
         await conn.execute(text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_labels JSONB"))
         await conn.execute(
             text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_sentiment VARCHAR(30)")
