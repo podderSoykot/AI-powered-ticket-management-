@@ -44,7 +44,7 @@ export async function apiFetch<T>(
   } catch (e) {
     const hint =
       e instanceof TypeError
-        ? "Network error (is the API running and reachable? For Vite dev, use the dev server so /api is proxied.)"
+        ? "Network error (is the API running? For local dev use `npm run dev` so /api is proxied, or set VITE_API_BASE to your API origin for cross-origin builds.)"
         : e instanceof Error
           ? e.message
           : "Request could not be sent";
