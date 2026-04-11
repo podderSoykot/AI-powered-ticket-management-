@@ -1,17 +1,12 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { searchTrips } from "../api/transport";
 import { ApiError } from "../api/http";
-import { DateCalendarField } from "../components/DateCalendarField";
+import { TripSearchForm } from "../components/TripSearchForm";
 import type { TripListItem } from "../api/types";
+import { localDateInputValue } from "../lib/dateLocal";
 
-/** YYYY-MM-DD for `<input type="date">` using the user's local calendar (not UTC). */
-function localDateInputValue(d = new Date()) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
+type SortKey = "departure" | "price_low" | "seats";
 
 export function HomePage() {
   const nav = useNavigate();
@@ -21,6 +16,20 @@ export function HomePage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<TripListItem[] | null>(null);
+  const [sortBy, setSortBy] = useState<SortKey>("departure");
+
+  const sortedResults = useMemo(() => {
+    if (!results?.length) return results;
+    const arr = [...results];
+    if (sortBy === "departure") {
+      arr.sort((a, b) => new Date(a.departs_at).getTime() - new Date(b.departs_at).getTime());
+    } else if (sortBy === "price_low") {
+      arr.sort((a, b) => Number(a.ticket_price) - Number(b.ticket_price));
+    } else {
+      arr.sort((a, b) => b.available_seats - a.available_seats);
+    }
+    return arr;
+  }, [results, sortBy]);
 
   async function onSearch(e: FormEvent) {
     e.preventDefault();
@@ -39,78 +48,94 @@ export function HomePage() {
 
   return (
     <div className="page home-page">
-      <section className="hero card">
-        <h1>Find a bus</h1>
-        <p className="muted">
-          Search by where you get on and off along the bus line (any two stops on the same route, in order),
-          plus travel date. Example: a Dhaka–Jessore bus can be found from Faridpur to Magura if those stops are
-          on that schedule.
+      <section className="hero hero-search card">
+        <p className="hero-eyebrow">Bus tickets</p>
+        <h1>Where are you going?</h1>
+        <p className="muted hero-lead">
+          Pick any two stops on the same route (in order) and your travel date. Example: a Dhaka–Jessore schedule
+          can be booked Faridpur → Magura if both appear on that line.
         </p>
-        <form className="search-grid" onSubmit={onSearch}>
-          <label>
-            From
-            <input value={from} onChange={(e) => setFrom(e.target.value)} required />
-          </label>
-          <label>
-            To
-            <input value={to} onChange={(e) => setTo(e.target.value)} required />
-          </label>
-          <DateCalendarField label="Travel date" value={date} onChange={setDate} required />
-          <p className="muted small" style={{ gridColumn: "1 / -1" }}>
-            Same as{" "}
-            <code className="mono">{`GET /api/v1/transport/trips/search?from=…&to=…&date=…`}</code> — this
-            form sends <code className="mono">date</code> as <code className="mono">YYYY-MM-DD</code>.{" "}
-            <code className="mono">Joshore</code> matches Jessore. Slash dates in the API only are month/day (
-            <code className="mono">04/11/2026</code> → 11 Apr 2026).
-          </p>
-          <div className="search-actions">
-            <button type="submit" className="btn primary" disabled={loading}>
-              {loading ? "Searching…" : "Search"}
-            </button>
-          </div>
-        </form>
+        <TripSearchForm
+          from={from}
+          to={to}
+          date={date}
+          onFromChange={setFrom}
+          onToChange={setTo}
+          onDateChange={setDate}
+          onSubmit={onSearch}
+          loading={loading}
+          submitLabel="Search buses"
+          showDeveloperHint
+        />
         {error && <p className="error-banner">{error}</p>}
       </section>
 
-      {results && (
-        <section className="card results">
-          <h2>{results.length} trip(s)</h2>
-          {results.length === 0 ? (
-            <p className="muted">No buses for this route and date. Try another date or cities.</p>
+      {sortedResults && (
+        <section className="search-results-section">
+          <header className="results-toolbar card">
+            <div>
+              <h2 className="results-title">{sortedResults.length} trip{sortedResults.length === 1 ? "" : "s"}</h2>
+              <p className="muted small">
+                {from} → {to} · {date}
+              </p>
+            </div>
+            {sortedResults.length > 0 ? (
+              <label className="sort-field">
+                <span className="muted small">Sort by</span>
+                <select value={sortBy} onChange={(e) => setSortBy(e.target.value as SortKey)}>
+                  <option value="departure">Departure (earliest first)</option>
+                  <option value="price_low">Price (lowest first)</option>
+                  <option value="seats">Most seats left</option>
+                </select>
+              </label>
+            ) : null}
+          </header>
+
+          {sortedResults.length === 0 ? (
+            <div className="card results-empty">
+              <p className="muted">No buses for this route and date.</p>
+              <p className="small muted">Try another date, swap cities, or pick a popular route above.</p>
+            </div>
           ) : (
-            <ul className="trip-table">
-              <li className="trip-head">
-                <span>Bus</span>
-                <span>Departs</span>
-                <span>Arrives</span>
-                <span>Seats left</span>
-                <span>Price</span>
-                <span />
-              </li>
-              {results.map((t) => (
-                <li key={t.id} className="trip-row">
-                  <span className="strong">
-                    {t.bus_name}
-                    <span className="muted small" style={{ display: "block", fontWeight: 400 }}>
-                      #{t.bus_number} · {t.license_number}
-                    </span>
-                  </span>
-                  <span>{fmt(t.departs_at)}</span>
-                  <span>{fmt(t.arrives_at)}</span>
-                  <span>{t.available_seats}</span>
-                  <span>৳{t.ticket_price}</span>
-                  <span>
-                    <button
-                      type="button"
-                      className="btn small primary"
-                      onClick={() => nav(`/trips/${t.id}`)}
-                    >
-                      Select seats
-                    </button>
-                  </span>
-                </li>
+            <div className="trip-results-grid">
+              {sortedResults.map((t) => (
+                <article key={t.id} className="trip-card">
+                  <div className="trip-card-top">
+                    <div className="trip-card-bus">
+                      <span className="trip-card-name">{t.bus_name}</span>
+                      <span className="muted small trip-card-fleet">
+                        {(t.bus_type || "bus").toUpperCase()} · #{t.bus_number} · {t.license_number}
+                      </span>
+                    </div>
+                    <span className="trip-card-price">৳{t.ticket_price}</span>
+                  </div>
+                  <p className="trip-card-path muted small" title="Route path">
+                    {(t.path ?? []).join(" → ")}
+                  </p>
+                  <dl className="trip-card-meta">
+                    <div>
+                      <dt>Departs</dt>
+                      <dd>{fmt(t.departs_at)}</dd>
+                    </div>
+                    <div>
+                      <dt>Arrives</dt>
+                      <dd>{fmt(t.arrives_at)}</dd>
+                    </div>
+                    <div>
+                      <dt>Seats left</dt>
+                      <dd>{t.available_seats}</dd>
+                    </div>
+                  </dl>
+                  <button
+                    type="button"
+                    className="btn primary trip-card-cta"
+                    onClick={() => nav(`/trips/${t.id}`)}
+                  >
+                    Select seats
+                  </button>
+                </article>
               ))}
-            </ul>
+            </div>
           )}
         </section>
       )}

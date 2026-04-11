@@ -6,6 +6,7 @@ const links = [
   { to: "/admin/routes", label: "Routes" },
   { to: "/admin/trips", label: "Trips" },
   { to: "/admin/bookings", label: "Bookings" },
+  { to: "/admin/commission-payouts", label: "Commission payouts" },
   { to: "/admin/users", label: "Users" },
 ];
 

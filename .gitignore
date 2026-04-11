@@ -1,21 +1,81 @@
+# Environment and secrets
 .env
+.env.*
+!.env.example
 *.env
 *.env.local
-*.env.development.local
-*.env.test.local
-*.env.production.local
 *.env.development
-*.env.test
-*.env.production
-*.env.local
 *.env.development.local
+*.env.test
 *.env.test.local
+*.env.production
 *.env.production.local
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+/lib/
+/lib64/
+parts/
+sdist/
+/var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
 .venv/
+/venv/
+/env/
+/ENV/
+
+# Testing and coverage
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+.hypothesis/
+
+# Type checkers / linters (if added later)
+.mypy_cache/
+.ruff_cache/
+.dmypy.json
+dmypy.json
+
+# Uploaded agent photos (local dev)
+uploads/
+
+# Logs and local databases
 *.log
+*.sqlite3
+*.db
+
+# Frontend (Vite / Node)
 Frontend/node_modules/
 Frontend/dist/
+node_modules/
+**/dist/
+.vite/
 
+# OS and editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+
+
+.env.example
+*.env.example

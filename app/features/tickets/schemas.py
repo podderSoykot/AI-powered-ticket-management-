@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from typing import Any
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -56,6 +57,12 @@ class TicketOut(BaseModel):
     status: str
     priority: str
     category: str
+    ai_labels: list[str] | None = None
+    ai_sentiment: str | None = None
+    routing_department: str | None = None
+    ai_entities: dict[str, Any] | None = None
+    ai_confidence: float | None = None
+    ai_model_used: str | None = None
     created_by: int
     assigned_to: int | None
     created_at: datetime

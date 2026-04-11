@@ -34,7 +34,9 @@ export function AdminDashboardPage() {
       <p className="muted">
         Quick links: <Link to="/admin/buses">Buses</Link> ·{" "}
         <Link to="/admin/routes">Routes</Link> · <Link to="/admin/trips">Trips</Link> ·{" "}
-        <Link to="/admin/bookings">Bookings</Link> · <Link to="/admin/users">Users</Link>
+        <Link to="/admin/bookings">Bookings</Link> ·{" "}
+        <Link to="/admin/commission-payouts">Commission payouts</Link> ·{" "}
+        <Link to="/admin/users">Users</Link>
       </p>
       <div className="stat-grid">
         <div className="stat-card">
@@ -69,6 +71,38 @@ export function AdminDashboardPage() {
           <strong className="stat-value">{t.total_revenue_bdt.toLocaleString()}</strong>
         </div>
       </div>
+
+      {data.ticket_insights ? (
+        <section className="card ticket-insights" style={{ marginTop: "1.5rem" }}>
+          <h2>Support ticket insights (AI)</h2>
+          <div className="ticket-insights-grid">
+            <div>
+              <h3 className="muted small">By department queue</h3>
+              <ul className="insight-list">
+                {Object.entries(data.ticket_insights.by_department)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([k, v]) => (
+                    <li key={k}>
+                      <span>{k}</span> <strong>{v}</strong>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="muted small">By sentiment</h3>
+              <ul className="insight-list">
+                {Object.entries(data.ticket_insights.by_sentiment)
+                  .sort((a, b) => b[1] - a[1])
+                  .map(([k, v]) => (
+                    <li key={k}>
+                      <span>{k}</span> <strong>{v}</strong>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

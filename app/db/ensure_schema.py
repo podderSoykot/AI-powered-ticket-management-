@@ -47,3 +47,93 @@ async def ensure_transport_bookings_segment_columns(conn: AsyncConnection) -> No
             await conn.execute(
                 text("ALTER TABLE transport_bookings ADD COLUMN alight_stop VARCHAR(255)")
             )
+
+
+async def ensure_transport_bookings_agent_columns(conn: AsyncConnection) -> None:
+    """Agent sale attribution + commission (older DBs)."""
+    url = settings.database_url.lower()
+    if "postgresql" in url:
+        await conn.execute(
+            text(
+                "ALTER TABLE transport_bookings ADD COLUMN IF NOT EXISTS sold_by_user_id INTEGER"
+            )
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE transport_bookings ADD COLUMN IF NOT EXISTS agent_commission_bdt NUMERIC(12,2)"
+            )
+        )
+        return
+    if "sqlite" in url:
+        r = await conn.execute(text("PRAGMA table_info(transport_bookings)"))
+        cols = {row[1] for row in r.fetchall()}
+        if "sold_by_user_id" not in cols:
+            await conn.execute(
+                text("ALTER TABLE transport_bookings ADD COLUMN sold_by_user_id INTEGER")
+            )
+        if "agent_commission_bdt" not in cols:
+            await conn.execute(
+                text(
+                    "ALTER TABLE transport_bookings ADD COLUMN agent_commission_bdt NUMERIC(12,2)"
+                )
+            )
+
+
+async def ensure_users_avatar_url_column(conn: AsyncConnection) -> None:
+    """Profile photo URL for any user (customers + staff); served under /media/user-avatars/…"""
+    url = settings.database_url.lower()
+    if "postgresql" in url:
+        await conn.execute(
+            text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(2048)")
+        )
+        return
+    if "sqlite" in url:
+        r = await conn.execute(text("PRAGMA table_info(users)"))
+        cols = {row[1] for row in r.fetchall()}
+        if "avatar_url" not in cols:
+            await conn.execute(text("ALTER TABLE users ADD COLUMN avatar_url VARCHAR(2048)"))
+
+
+async def ensure_tickets_ai_columns(conn: AsyncConnection) -> None:
+    """AI classification fields on support tickets (older DBs)."""
+    url = settings.database_url.lower()
+    if "postgresql" in url:
+        await conn.execute(text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_labels JSONB"))
+        await conn.execute(
+            text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_sentiment VARCHAR(30)")
+        )
+        await conn.execute(
+            text(
+                "ALTER TABLE tickets ADD COLUMN IF NOT EXISTS routing_department VARCHAR(50)"
+            )
+        )
+        await conn.execute(text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_entities JSONB"))
+        await conn.execute(
+            text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_confidence DOUBLE PRECISION")
+        )
+        await conn.execute(
+            text("ALTER TABLE tickets ADD COLUMN IF NOT EXISTS ai_model_used VARCHAR(120)")
+        )
+        await conn.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_tickets_routing_department ON tickets (routing_department)"
+            )
+        )
+        return
+    if "sqlite" in url:
+        r = await conn.execute(text("PRAGMA table_info(tickets)"))
+        cols = {row[1] for row in r.fetchall()}
+        if "ai_labels" not in cols:
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_labels TEXT"))
+        if "ai_sentiment" not in cols:
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_sentiment VARCHAR(30)"))
+        if "routing_department" not in cols:
+            await conn.execute(
+                text("ALTER TABLE tickets ADD COLUMN routing_department VARCHAR(50)")
+            )
+        if "ai_entities" not in cols:
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_entities TEXT"))
+        if "ai_confidence" not in cols:
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_confidence FLOAT"))
+        if "ai_model_used" not in cols:
+            await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_model_used VARCHAR(120)"))

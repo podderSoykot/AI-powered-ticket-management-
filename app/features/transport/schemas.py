@@ -1,14 +1,14 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator, model_validator
 
 from app.core.datetime_util import to_naive_utc
 
 BusType = Literal["ac", "non_ac"]
 SeatStatus = Literal["available", "booked", "reserved"]
-PaymentMethod = Literal["pay_later", "bkash", "nagad", "card"]
+PaymentMethod = Literal["pay_later", "bkash", "nagad", "card", "cash"]
 PaymentStatus = Literal["pending", "paid", "failed"]
 
 
@@ -242,11 +242,34 @@ class BookingPassengerIn(BaseModel):
     passenger_email: str | None = Field(default=None, max_length=255)
 
 
+class AgentWalkInContact(BaseModel):
+    """Passenger identity for agent counter sales when no registered buyer id is used."""
+
+    full_name: str = Field(min_length=2, max_length=255)
+    phone: str = Field(min_length=10, max_length=20)
+    email: EmailStr
+
+    @field_validator("full_name", "phone", mode="before")
+    @classmethod
+    def strip_contact(cls, v: object) -> object:
+        if isinstance(v, str):
+            return v.strip()
+        return v
+
+
 class BookingCreate(BaseModel):
     trip_id: int
     passengers: list[BookingPassengerIn] = Field(min_length=1)
     payment_method: PaymentMethod = "pay_later"
     payment_status: PaymentStatus = "pending"
+    buyer_user_id: int | None = Field(
+        default=None,
+        description="Existing customer **user id** that owns the booking (optional if ``walk_in_buyer`` is set).",
+    )
+    walk_in_buyer: AgentWalkInContact | None = Field(
+        default=None,
+        description="**Agent only:** passenger name, phone, and email — finds or creates a customer account.",
+    )
     boarding_stop: str | None = Field(
         default=None,
         max_length=255,
@@ -268,6 +291,12 @@ class BookingCreate(BaseModel):
         object.__setattr__(self, "alight_stop", a)
         return self
 
+    @model_validator(mode="after")
+    def buyer_or_walk_in_xor(self) -> Self:
+        if self.buyer_user_id is not None and self.walk_in_buyer is not None:
+            raise ValueError("Use either buyer_user_id or walk_in_buyer, not both.")
+        return self
+
 
 class BookingLineOut(BaseModel):
     seat_number: int
@@ -287,10 +316,28 @@ class BookingOut(BaseModel):
     payment_status: str
     boarding_stop: str | None = None
     alight_stop: str | None = None
+    sold_by_user_id: int | None = None
+    agent_commission_bdt: Decimal | None = None
     created_at: datetime
     lines: list[BookingLineOut]
 
     model_config = {"from_attributes": True}
+
+
+class BookingMeOut(BookingOut):
+    """``GET /transport/bookings/me`` — booking plus trip + passenger summary for the UI."""
+
+    customer_name: str = Field(description="Passenger name(s) from ticket lines")
+    customer_phone: str = Field(description="Phone on ticket (first or combined)")
+    customer_email: str | None = Field(default=None, description="Email on ticket when present")
+    route_label: str = Field(description="Origin → … → destination")
+    bus_name: str
+    bus_number: str = Field(description="Fleet / course bus number")
+    license_number: str
+    departs_at: datetime
+    arrives_at: datetime
+    start_time: str = Field(description="Departure clock time HH:MM:SS")
+    travel_date: date = Field(description="Trip departure calendar date")
 
 
 class TicketOut(BaseModel):
@@ -310,12 +357,67 @@ class TicketOut(BaseModel):
     total_amount: Decimal
     payment_method: str
     payment_status: str
+    buyer_avatar_url: str | None = Field(
+        default=None,
+        description="Profile photo of the booking owner, shown on printable tickets when set.",
+    )
     qr_payload: str
+    agent_commission_bdt: Decimal | None = Field(
+        default=None,
+        description="10% commission recorded when an agent confirms cash payment",
+    )
 
     @computed_field
     @property
     def start_time(self) -> str:
         return self.departs_at.time().isoformat(timespec="seconds")
+
+
+class AgentCashConfirmOut(BaseModel):
+    """After an agent confirms cash, the printable ticket payload plus commission earned."""
+
+    ticket: TicketOut
+    agent_commission_bdt: Decimal
+
+
+CommissionPayoutStatus = Literal["pending", "paid", "rejected"]
+
+
+class CommissionPayoutRequestCreate(BaseModel):
+    amount_bdt: Decimal = Field(gt=0, description="Amount in BDT (must not exceed available balance)")
+    agent_note: str | None = Field(default=None, max_length=2000)
+
+
+class CommissionPayoutRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    amount_bdt: Decimal
+    agent_note: str | None
+    status: CommissionPayoutStatus
+    admin_note: str | None
+    created_at: datetime
+    resolved_at: datetime | None
+
+
+class AgentCommissionAccountOut(BaseModel):
+    """Earnings from confirmed cash counter sales minus payout requests (pending + completed)."""
+
+    total_earned_bdt: Decimal
+    reserved_bdt: Decimal
+    available_bdt: Decimal
+    requests: list[CommissionPayoutRequestOut]
+
+
+class AdminCommissionPayoutRequestRow(CommissionPayoutRequestOut):
+    agent_user_id: int
+    agent_email: str
+    agent_full_name: str
+
+
+class CommissionPayoutRequestAdminPatch(BaseModel):
+    status: Literal["paid", "rejected"]
+    admin_note: str | None = Field(default=None, max_length=2000)
 
 
 class AdminTripSeatPatch(BaseModel):

@@ -7,7 +7,10 @@ from app.api.deps import require_roles
 from app.db.session import get_db
 from app.features.transport.models import Booking, Bus, Route, Trip, TripSeat
 from app.features.transport.schemas import (
+    AdminCommissionPayoutRequestRow,
     AdminTripSeatPatch,
+    CommissionPayoutRequestAdminPatch,
+    CommissionPayoutRequestOut,
     BusCreate,
     BusOut,
     BusUpdate,
@@ -20,7 +23,12 @@ from app.features.transport.schemas import (
     TripUpdate,
     seats_for_bus_type,
 )
-from app.features.transport.service import ensure_trip_seats, trip_to_list_item
+from app.features.transport.service import (
+    admin_list_commission_payout_requests,
+    admin_resolve_commission_payout_request,
+    ensure_trip_seats,
+    trip_to_list_item,
+)
 from app.features.users.model import User
 
 router = APIRouter(prefix="/admin/transport", tags=["admin-transport"])
@@ -429,3 +437,41 @@ async def patch_trip_seat(
     seat.status = payload.status
     await db.commit()
     return {"trip_id": trip_id, "seat_number": seat_number, "status": seat.status}
+
+
+@router.get("/commission-payout-requests", response_model=list[AdminCommissionPayoutRequestRow])
+async def list_commission_payout_requests(
+    status: str | None = None,
+    _: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Review agent requests to withdraw earned counter-sale commission."""
+    if status is not None and status not in ("pending", "paid", "rejected"):
+        raise HTTPException(status_code=400, detail="Invalid status filter")
+    return await admin_list_commission_payout_requests(db, status=status)
+
+
+@router.patch(
+    "/commission-payout-requests/{request_id}",
+    response_model=CommissionPayoutRequestOut,
+)
+async def resolve_commission_payout_request(
+    request_id: int,
+    payload: CommissionPayoutRequestAdminPatch,
+    admin: User = Depends(require_roles("admin")),
+    db: AsyncSession = Depends(get_db),
+):
+    """Mark a payout request as paid (money handed to agent) or rejected."""
+    try:
+        out = await admin_resolve_commission_payout_request(
+            db,
+            request_id=request_id,
+            admin_user_id=admin.id,
+            new_status=payload.status,
+            admin_note=payload.admin_note,
+        )
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return out

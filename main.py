@@ -10,7 +10,10 @@ from app.db.base import Base
 from app.db.bootstrap_admin import ensure_bootstrap_admin
 from app.db.ensure_schema import (
     ensure_buses_registration_columns,
+    ensure_tickets_ai_columns,
+    ensure_transport_bookings_agent_columns,
     ensure_transport_bookings_segment_columns,
+    ensure_users_avatar_url_column,
 )
 from app.db.session import engine
 from app.features.tickets import model as _ticket_model  # noqa: F401
@@ -21,10 +24,15 @@ from app.services.cache import redis_client
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    settings.agent_photos_path.mkdir(parents=True, exist_ok=True)
+    settings.user_avatars_path.mkdir(parents=True, exist_ok=True)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await ensure_buses_registration_columns(conn)
         await ensure_transport_bookings_segment_columns(conn)
+        await ensure_transport_bookings_agent_columns(conn)
+        await ensure_tickets_ai_columns(conn)
+        await ensure_users_avatar_url_column(conn)
     await ensure_bootstrap_admin()
     yield
     await redis_client.aclose()

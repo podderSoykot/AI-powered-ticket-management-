@@ -1,5 +1,14 @@
 import { apiFetch } from "./http";
-import type { BookingCreatePayload, BookingOut, TripDetailOut, TripListItem } from "./types";
+import type {
+  AgentCashConfirmOut,
+  AgentCommissionAccountOut,
+  BookingCreatePayload,
+  BookingMeOut,
+  BookingOut,
+  CommissionPayoutRequestOut,
+  TripDetailOut,
+  TripListItem,
+} from "./types";
 
 export async function searchTrips(
   fromCity: string,
@@ -26,6 +35,27 @@ export async function createBooking(
   });
 }
 
-export async function listMyBookings(): Promise<BookingOut[]> {
-  return apiFetch<BookingOut[]>("/api/v1/transport/bookings/me");
+export async function listMyBookings(): Promise<BookingMeOut[]> {
+  return apiFetch<BookingMeOut[]>("/api/v1/transport/bookings/me");
+}
+
+export async function getAgentCommissionAccount(): Promise<AgentCommissionAccountOut> {
+  return apiFetch<AgentCommissionAccountOut>("/api/v1/transport/agent/commission-account");
+}
+
+export async function createCommissionPayoutRequest(payload: {
+  amount_bdt: string;
+  agent_note?: string;
+}): Promise<CommissionPayoutRequestOut> {
+  return apiFetch<CommissionPayoutRequestOut>("/api/v1/transport/agent/commission-account/requests", {
+    method: "POST",
+    json: payload,
+  });
+}
+
+export async function confirmAgentCashBooking(bookingId: number): Promise<AgentCashConfirmOut> {
+  return apiFetch<AgentCashConfirmOut>(
+    `/api/v1/transport/agent/bookings/${bookingId}/confirm-cash`,
+    { method: "POST" }
+  );
 }

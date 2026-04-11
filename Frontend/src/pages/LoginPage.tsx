@@ -30,7 +30,9 @@ export function LoginPage() {
     try {
       if (mode === "staff") {
         const me = await staffLogin(email, password);
-        nav(me?.role === "admin" ? "/admin" : "/");
+        if (me?.role === "admin") nav("/admin");
+        else if (me?.role === "agent") nav("/agent/desk");
+        else nav("/");
       } else {
         await login(email, password);
         nav("/");

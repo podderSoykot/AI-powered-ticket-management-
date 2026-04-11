@@ -1,12 +1,11 @@
 import asyncio
 import uuid
 
+import asyncpg
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
-from app.db.session import SessionLocal
-from app.features.users.model import User
+from app.core.config import settings
 from main import app
 
 
@@ -16,12 +15,17 @@ def client() -> TestClient:
         yield c
 
 
-async def _set_user_role(email: str, role: str) -> None:
-    async with SessionLocal() as db:
-        row = await db.execute(select(User).where(User.email == email))
-        user = row.scalar_one()
-        user.role = role
-        await db.commit()
+def _postgres_dsn_for_asyncpg() -> str:
+    """Same server as the app, without SQLAlchemy's pool (avoids cross-event-loop issues)."""
+    return settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
+
+
+async def _set_user_role_standalone(email: str, role: str) -> None:
+    conn = await asyncpg.connect(dsn=_postgres_dsn_for_asyncpg())
+    try:
+        await conn.execute('UPDATE users SET role = $1 WHERE email = $2', role, email)
+    finally:
+        await conn.close()
 
 
 @pytest.fixture
@@ -34,7 +38,7 @@ def admin_auth_headers(client: TestClient) -> dict[str, str]:
         json={"email": email, "full_name": "Pytest Admin", "password": password},
     )
     assert reg.status_code == 200, reg.text
-    asyncio.run(_set_user_role(email, "admin"))
+    asyncio.run(_set_user_role_standalone(email, "admin"))
     login = client.post(
         "/api/v1/auth/login",
         json={"email": email, "password": password},
