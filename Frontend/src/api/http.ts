@@ -43,14 +43,28 @@ export async function apiFetch<T>(
     });
   } catch (e) {
     const prodMissingBase = import.meta.env.PROD && !API_BASE;
-    const hint =
-      e instanceof TypeError
-        ? prodMissingBase
-          ? "This site was built without VITE_API_BASE, so the browser never calls your backend. In Vercel: Project → Settings → Environment Variables → add VITE_API_BASE = https://YOUR-API.onrender.com (no trailing slash), apply to Production, then redeploy."
-          : "Could not reach the API (network/CORS). On Vercel: set VITE_API_BASE for Production *and* Preview, then redeploy. The API must allow this page's origin (preview URLs like *-abc123.vercel.app need CORS regex or an updated allow-list). For local dev run `npm run dev` so /api is proxied."
-        : e instanceof Error
-          ? e.message
-          : "Request could not be sent";
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    let hint: string;
+    if (e instanceof TypeError) {
+      if (prodMissingBase) {
+        hint =
+          "This site was built without VITE_API_BASE, so requests go to this host (/api) instead of your API. " +
+          "In Vercel: Settings → Environment Variables → VITE_API_BASE = https://YOUR-API.onrender.com (no trailing slash, no /api suffix). " +
+          "Enable for Production and Preview, then Redeploy. If the project Root Directory is the repo root, use the root vercel.json in this repo or set Root Directory to Frontend.";
+      } else if (API_BASE) {
+        hint =
+          `Could not reach the API at ${API_BASE} (browser blocked the request — often CORS or the API is down). ` +
+          `This page's origin is: ${origin || "(unknown)"}. On Render, set CORS_ORIGINS to include that origin exactly (https, no trailing slash). ` +
+          `For Vercel preview URLs (*.vercel.app), keep CORS_ORIGIN_REGEX set (see repo .env.example) or add each preview origin. Then redeploy the API.`;
+      } else {
+        hint =
+          "Could not reach the API. For local dev run `npm run dev` so /api is proxied to FastAPI. For production, set VITE_API_BASE and redeploy.";
+      }
+    } else if (e instanceof Error) {
+      hint = e.message;
+    } else {
+      hint = "Request could not be sent";
+    }
     throw new ApiError(hint, 0, e);
   }
 

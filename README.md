@@ -12,7 +12,7 @@ The backend is **FastAPI** with **PostgreSQL** and **Redis**; the UI is **React 
 | **Backend API** (Render — FastAPI) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
 | **OpenAPI / Swagger** | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
 
-**Vercel → API:** in the Vercel project, set **`VITE_API_BASE`** (no trailing slash) to your Render API origin—for example `https://ai-powered-ticket-management-8lgt.onrender.com`—for **All Environments** (or at least **Production** and **Preview**), then **redeploy** so Vite embeds it in the build. **Render → CORS:** set `CORS_ORIGINS` to include `https://ai-powered-ticket-management.vercel.app` and keep `CORS_ORIGIN_REGEX` so **preview** deploys (`*.vercel.app`) are allowed (see root `.env.example`).
+**Vercel → API:** set **`VITE_API_BASE`** (no trailing slash, no `/api` suffix) for **Production** and **Preview**, then **redeploy**. `Frontend/vercel.json` also sets a default `build.env` for this repo’s Render URL (dashboard vars override it). Step-by-step: **[docs/VERCEL.md](docs/VERCEL.md)**. **Render → CORS:** `CORS_ORIGINS` must include `https://ai-powered-ticket-management.vercel.app`; keep `CORS_ORIGIN_REGEX` for preview URLs (see `.env.example`).
 
 ---
 
