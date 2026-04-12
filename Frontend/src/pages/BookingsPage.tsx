@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { listMyBookings } from "../api/transport";
-import { ApiError } from "../api/http";
+import { ApiError, getToken } from "../api/http";
+import { apiUrl } from "../config";
 import type { BookingMeOut } from "../api/types";
 import { useAuth } from "../context/AuthContext";
 
@@ -9,6 +10,43 @@ export function BookingsPage() {
   const { user } = useAuth();
   const [rows, setRows] = useState<BookingMeOut[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [printErr, setPrintErr] = useState<string | null>(null);
+  const [printingId, setPrintingId] = useState<number | null>(null);
+
+  async function onPrintTicket(bookingId: number) {
+    const token = getToken();
+    if (!token) {
+      setPrintErr("Not logged in.");
+      return;
+    }
+    setPrintErr(null);
+    setPrintingId(bookingId);
+    try {
+      const res = await fetch(
+        apiUrl(`/api/v1/transport/bookings/${bookingId}/ticket/print`),
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        throw new ApiError(text || res.statusText, res.status);
+      }
+      const html = await res.text();
+      const w = window.open("", "_blank");
+      if (!w) {
+        setPrintErr("Pop-up blocked — allow pop-ups to print.");
+        return;
+      }
+      w.document.open();
+      w.document.write(html);
+      w.document.close();
+      w.focus();
+      w.print();
+    } catch (ex) {
+      setPrintErr(ex instanceof ApiError ? ex.message : "Print failed");
+    } finally {
+      setPrintingId(null);
+    }
+  }
 
   useEffect(() => {
     if (!user) return;
@@ -41,6 +79,7 @@ export function BookingsPage() {
   return (
     <div className="page">
       <h1>My bookings</h1>
+      {printErr ? <p className="error-banner">{printErr}</p> : null}
       {rows.length === 0 ? (
         <p className="muted">No bookings yet.</p>
       ) : (
@@ -98,8 +137,20 @@ export function BookingsPage() {
                   </div>
                 ) : null}
               </dl>
-              <div className="muted small booking-item__footer">
-                Booked {new Date(b.created_at).toLocaleString()}
+              <div className="booking-item__footer booking-item__footer--actions">
+                <span className="muted small">
+                  Booked {new Date(b.created_at).toLocaleString()}
+                </span>
+                {b.payment_status === "paid" ? (
+                  <button
+                    type="button"
+                    className="btn ghost small"
+                    disabled={printingId === b.id}
+                    onClick={() => void onPrintTicket(b.id)}
+                  >
+                    {printingId === b.id ? "Opening…" : "Print ticket"}
+                  </button>
+                ) : null}
               </div>
             </li>
           ))}
