@@ -42,6 +42,27 @@ async def get_current_user(
     return user
 
 
+async def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """Bearer user when a valid token is sent; otherwise ``None`` (for optional-auth routes)."""
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        return None
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(
+            token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm]
+        )
+        user_id = payload.get("sub")
+        if user_id is None:
+            return None
+    except JWTError:
+        return None
+    result = await db.execute(select(User).where(User.id == int(user_id)))
+    return result.scalar_one_or_none()
+
+
 def require_roles(*roles: str):
     async def dependency(current_user: User = Depends(get_current_user)) -> User:
         if current_user.role not in roles:

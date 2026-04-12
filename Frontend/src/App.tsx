@@ -17,6 +17,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { ProfilePage } from "./pages/ProfilePage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { TripPage } from "./pages/TripPage";
+import { SupportAssistantPage } from "./pages/SupportAssistantPage";
 import { AgentAccountPage } from "./pages/AgentAccountPage";
 import { AgentDeskPage } from "./pages/AgentDeskPage";
 
@@ -29,6 +30,7 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/trips/:tripId" element={<TripPage />} />
             <Route path="/bookings" element={<BookingsPage />} />
+            <Route path="/support-assistant" element={<SupportAssistantPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
