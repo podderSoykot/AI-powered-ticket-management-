@@ -460,3 +460,24 @@ class BookingAdminListResponse(BaseModel):
 class AdminBookingPaymentPatch(BaseModel):
     payment_status: PaymentStatus
     payment_method: PaymentMethod | None = None
+
+
+class BusListPage(BaseModel):
+    items: list[BusOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class RouteListPage(BaseModel):
+    items: list[RouteOut]
+    total: int
+    limit: int
+    offset: int
+
+
+class TripListPage(BaseModel):
+    items: list[TripListItem]
+    total: int
+    limit: int
+    offset: int

@@ -16,7 +16,7 @@ export function AdminRoutesPage() {
   const load = useCallback(async () => {
     setErr(null);
     try {
-      setRows(await adminListRoutes());
+      setRows((await adminListRoutes()).items);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Failed to load routes");
     }

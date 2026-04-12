@@ -1,16 +1,16 @@
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.features.ai.service import classify_support_ticket
 from app.features.tickets.model import Ticket
-from app.features.tickets.schemas import TicketCreate, TicketOut, TicketUpdateStatus
+from app.features.tickets.schemas import TicketCreate, TicketListPage, TicketOut, TicketUpdateStatus
 from app.features.users.model import User
-from app.services.cache import delete_key, get_json, set_json
+from app.services.cache import delete_key, delete_keys_match, get_json_safe, set_json_safe
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 
@@ -126,23 +126,36 @@ async def create_ticket(
     await db.commit()
     await db.refresh(ticket)
     await delete_key("tickets:list")
+    await delete_keys_match("tickets:list:*")
     return ticket
 
 
-@router.get("", response_model=list[TicketOut])
+@router.get("", response_model=TicketListPage)
 async def list_tickets(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     _: User = Depends(require_roles("admin", "agent")),
     db: AsyncSession = Depends(get_db),
 ):
-    cached = await get_json("tickets:list")
+    cache_key = f"tickets:list:{limit}:{offset}"
+    cached = await get_json_safe(cache_key)
     if cached is not None:
-        return cached
+        return TicketListPage.model_validate(cached)
 
-    rows = await db.execute(select(Ticket).order_by(Ticket.created_at.desc()))
+    total = await db.scalar(select(func.count(Ticket.id)))
+    rows = await db.execute(
+        select(Ticket).order_by(Ticket.created_at.desc()).limit(limit).offset(offset)
+    )
     tickets = rows.scalars().all()
-    serialized = [TicketOut.model_validate(ticket).model_dump(mode="json") for ticket in tickets]
-    await set_json("tickets:list", serialized, ttl_seconds=30)
-    return serialized
+    items = [TicketOut.model_validate(t) for t in tickets]
+    page = TicketListPage(
+        items=items,
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
+    )
+    await set_json_safe(cache_key, page.model_dump(mode="json"), ttl_seconds=20)
+    return page
 
 
 @router.get("/{ticket_id}", response_model=TicketOut)
@@ -176,4 +189,5 @@ async def update_ticket_status(
     await db.commit()
     await db.refresh(ticket)
     await delete_key("tickets:list")
+    await delete_keys_match("tickets:list:*")
     return ticket

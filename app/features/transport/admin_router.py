@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,17 +9,20 @@ from app.features.transport.models import Booking, Bus, Route, Trip, TripSeat
 from app.features.transport.schemas import (
     AdminCommissionPayoutRequestRow,
     AdminTripSeatPatch,
-    CommissionPayoutRequestAdminPatch,
-    CommissionPayoutRequestOut,
     BusCreate,
+    BusListPage,
     BusOut,
     BusUpdate,
     BusWithScheduleOut,
+    CommissionPayoutRequestAdminPatch,
+    CommissionPayoutRequestOut,
     RouteCreate,
+    RouteListPage,
     RouteOut,
     RouteUpdate,
     TripCreate,
     TripListItem,
+    TripListPage,
     TripUpdate,
     seats_for_bus_type,
 )
@@ -28,8 +31,10 @@ from app.features.transport.service import (
     admin_resolve_commission_payout_request,
     ensure_trip_seats,
     trip_to_list_item,
+    trips_to_list_items,
 )
 from app.features.users.model import User
+from app.services.cache import invalidate_transport_search_cache
 
 router = APIRouter(prefix="/admin/transport", tags=["admin-transport"])
 
@@ -72,6 +77,7 @@ async def create_bus(
     await db.flush()
     await ensure_trip_seats(db, trip, total)
     await db.commit()
+    await invalidate_transport_search_cache()
     await db.refresh(bus)
     await db.refresh(route)
     row = await db.execute(
@@ -87,13 +93,22 @@ async def create_bus(
     )
 
 
-@router.get("/buses", response_model=list[BusOut])
+@router.get("/buses", response_model=BusListPage)
 async def list_buses(
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = await db.execute(select(Bus).order_by(Bus.id))
-    return list(rows.scalars().all())
+    total = await db.scalar(select(func.count(Bus.id)))
+    rows = await db.execute(select(Bus).order_by(Bus.id).limit(limit).offset(offset))
+    items = list(rows.scalars().all())
+    return BusListPage(
+        items=items,
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/buses/{bus_id}", response_model=BusOut)
@@ -134,6 +149,7 @@ async def update_bus(
         bus.bus_type = payload.bus_type
         bus.total_seats = seats_for_bus_type(payload.bus_type)
     await db.commit()
+    await invalidate_transport_search_cache()
     await db.refresh(bus)
     return bus
 
@@ -159,6 +175,7 @@ async def delete_bus(
         )
     await db.delete(bus)
     await db.commit()
+    await invalidate_transport_search_cache()
 
 
 # --- Routes ---
@@ -178,13 +195,22 @@ async def create_route(
     return route
 
 
-@router.get("/routes", response_model=list[RouteOut])
+@router.get("/routes", response_model=RouteListPage)
 async def list_routes(
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    rows = await db.execute(select(Route).order_by(Route.id))
-    return list(rows.scalars().all())
+    total = await db.scalar(select(func.count(Route.id)))
+    rows = await db.execute(select(Route).order_by(Route.id).limit(limit).offset(offset))
+    items = list(rows.scalars().all())
+    return RouteListPage(
+        items=items,
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/routes/{route_id}", response_model=RouteOut)
@@ -216,6 +242,7 @@ async def update_route(
     if payload.stops is not None:
         route.stops = payload.stops if payload.stops else None
     await db.commit()
+    await invalidate_transport_search_cache()
     await db.refresh(route)
     return route
 
@@ -241,6 +268,7 @@ async def delete_route(
         )
     await db.delete(route)
     await db.commit()
+    await invalidate_transport_search_cache()
 
 
 # --- Trips (schedules) ---
@@ -270,6 +298,7 @@ async def create_trip(
     await db.flush()
     await ensure_trip_seats(db, trip, bus.total_seats)
     await db.commit()
+    await invalidate_transport_search_cache()
     trip_loaded = await db.execute(
         select(Trip)
         .options(selectinload(Trip.bus), selectinload(Trip.route))
@@ -279,16 +308,29 @@ async def create_trip(
     return await trip_to_list_item(db, t)
 
 
-@router.get("/trips", response_model=list[TripListItem])
+@router.get("/trips", response_model=TripListPage)
 async def list_trips_admin(
+    limit: int = Query(default=200, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
+    total = await db.scalar(select(func.count(Trip.id)))
     rows = await db.execute(
-        select(Trip).options(selectinload(Trip.bus), selectinload(Trip.route)).order_by(Trip.departs_at)
+        select(Trip)
+        .options(selectinload(Trip.bus), selectinload(Trip.route))
+        .order_by(Trip.departs_at)
+        .limit(limit)
+        .offset(offset)
     )
-    trips = rows.scalars().unique().all()
-    return [await trip_to_list_item(db, t) for t in trips]
+    trips = list(rows.scalars().unique().all())
+    items = await trips_to_list_items(db, trips)
+    return TripListPage(
+        items=items,
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get("/trips/{trip_id}", response_model=TripListItem)
@@ -368,6 +410,7 @@ async def update_trip(
         raise HTTPException(status_code=400, detail="Arrival must be after departure")
 
     await db.commit()
+    await invalidate_transport_search_cache()
     row2 = await db.execute(
         select(Trip)
         .options(selectinload(Trip.bus), selectinload(Trip.route))
@@ -391,6 +434,7 @@ async def delete_trip(
         raise HTTPException(status_code=400, detail="Cannot delete trip with bookings")
     await db.delete(trip)
     await db.commit()
+    await invalidate_transport_search_cache()
 
 
 @router.patch("/trips/{trip_id}/seats/{seat_number}")
@@ -436,6 +480,7 @@ async def patch_trip_seat(
 
     seat.status = payload.status
     await db.commit()
+    await invalidate_transport_search_cache()
     return {"trip_id": trip_id, "seat_number": seat_number, "status": seat.status}
 
 

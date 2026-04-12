@@ -1,3 +1,4 @@
+import hashlib
 import re
 from typing import Annotated
 
@@ -39,7 +40,7 @@ from app.features.transport.service import (
     user_avatar_public_url_for,
 )
 from app.features.users.model import User
-from app.services.cache import get_json_safe, set_json_safe
+from app.services.cache import get_json_safe, invalidate_transport_search_cache, set_json_safe
 
 router = APIRouter(prefix="/transport", tags=["transport"])
 
@@ -80,13 +81,26 @@ async def search_transport_trips(
             ),
         ),
     ],
+    limit: int = Query(default=100, ge=1, le=500, description="Max trips returned after route match"),
     db: AsyncSession = Depends(get_db),
 ):
     try:
         travel_date = parse_travel_date(date_raw)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return await search_trips(db, frm=frm.strip(), to=to.strip(), on_date=travel_date)
+    cache_key = "trips:search:" + hashlib.sha256(
+        f"{frm.strip().lower()}|{to.strip().lower()}|{date_raw}|{limit}".encode()
+    ).hexdigest()
+    cached = await get_json_safe(cache_key)
+    if cached is not None:
+        return [TripListItem.model_validate(x) for x in cached]
+    items = await search_trips(
+        db, frm=frm.strip(), to=to.strip(), on_date=travel_date, result_limit=limit
+    )
+    await set_json_safe(
+        cache_key, [x.model_dump(mode="json") for x in items], ttl_seconds=15
+    )
+    return items
 
 
 @router.get("/trips/{trip_id}", response_model=TripDetailOut)
@@ -256,6 +270,7 @@ async def book_trip(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     await db.commit()
+    await invalidate_transport_search_cache()
     if cache_key is not None:
         await set_json_safe(cache_key, out.model_dump(mode="json"), ttl_seconds=86400)
     return out
@@ -295,6 +310,7 @@ async def list_my_bookings(
         )
         .where(or_(*visibility))
         .order_by(Booking.created_at.desc())
+        .limit(300)
     )
     rows = result.scalars().unique().all()
     return [booking_me_to_out(b, list(b.lines), b.trip) for b in rows]
@@ -405,4 +421,5 @@ async def agent_confirm_cash_sale(
         await db.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
+    await invalidate_transport_search_cache()
     return AgentCashConfirmOut(ticket=ticket, agent_commission_bdt=comm)

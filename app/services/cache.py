@@ -20,7 +20,29 @@ async def set_json(key: str, data: Any, ttl_seconds: int = 60) -> None:
 
 
 async def delete_key(key: str) -> None:
-    await redis_client.delete(key)
+    try:
+        await redis_client.delete(key)
+    except Exception:
+        return
+
+
+async def delete_keys_match(match: str) -> int:
+    """Delete all keys matching a Redis glob (e.g. ``tickets:list:*``). SCAN-based; safe for large keyspaces."""
+    deleted = 0
+    try:
+        async for key in redis_client.scan_iter(match=match, count=64):
+            try:
+                deleted += int(await redis_client.delete(key))
+            except Exception:
+                pass
+    except Exception:
+        return deleted
+    return deleted
+
+
+async def invalidate_transport_search_cache() -> None:
+    """Trip search responses cache under ``trips:search:*`` — call after seat/trip/availability changes."""
+    await delete_keys_match("trips:search:*")
 
 
 async def get_json_safe(key: str) -> Any | None:

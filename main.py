@@ -13,6 +13,7 @@ from app.db.ensure_schema import (
     ensure_tickets_ai_columns,
     ensure_transport_bookings_agent_columns,
     ensure_transport_bookings_segment_columns,
+    ensure_perf_indexes,
     ensure_users_avatar_url_column,
 )
 from app.db.session import engine
@@ -33,6 +34,7 @@ async def lifespan(_: FastAPI):
         await ensure_transport_bookings_agent_columns(conn)
         await ensure_tickets_ai_columns(conn)
         await ensure_users_avatar_url_column(conn)
+        await ensure_perf_indexes(conn)
     await ensure_bootstrap_admin()
     yield
     await redis_client.aclose()

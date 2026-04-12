@@ -10,10 +10,10 @@ import uuid
 
 import segno
 from collections.abc import Iterable, Sequence
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import Date, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -147,8 +147,22 @@ async def count_available_seats(session: AsyncSession, trip_id: int) -> int:
     return int(q or 0)
 
 
-async def trip_to_list_item(session: AsyncSession, trip: Trip) -> TripListItem:
-    avail = await count_available_seats(session, trip.id)
+async def count_available_seats_batch(
+    session: AsyncSession, trip_ids: Sequence[int]
+) -> dict[int, int]:
+    """One grouped query instead of N per-trip counts (used by search + admin trip lists)."""
+    ids = [i for i in trip_ids if i]
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(TripSeat.trip_id, func.count(TripSeat.id))
+        .where(TripSeat.trip_id.in_(ids), TripSeat.status == "available")
+        .group_by(TripSeat.trip_id)
+    )
+    return {int(tid): int(c or 0) for tid, c in rows.all()}
+
+
+def trip_to_list_item_sync(trip: Trip, available_seats: int) -> TripListItem:
     path = trip.route.ordered_path()
     return TripListItem(
         id=trip.id,
@@ -164,8 +178,27 @@ async def trip_to_list_item(session: AsyncSession, trip: Trip) -> TripListItem:
         departs_at=trip.departs_at,
         arrives_at=trip.arrives_at,
         ticket_price=Decimal(str(trip.ticket_price)),
-        available_seats=avail,
+        available_seats=available_seats,
     )
+
+
+async def trip_to_list_item(
+    session: AsyncSession, trip: Trip, *, available_seats: int | None = None
+) -> TripListItem:
+    if available_seats is None:
+        available_seats = await count_available_seats(session, trip.id)
+    return trip_to_list_item_sync(trip, available_seats)
+
+
+async def trips_to_list_items(
+    session: AsyncSession, trips: Sequence[Trip]
+) -> list[TripListItem]:
+    """Batched seat counts for many trips (avoids N+1 round-trips)."""
+    tlist = list(trips)
+    if not tlist:
+        return []
+    counts = await count_available_seats_batch(session, [t.id for t in tlist])
+    return [trip_to_list_item_sync(t, counts.get(t.id, 0)) for t in tlist]
 
 
 async def search_trips(
@@ -174,21 +207,33 @@ async def search_trips(
     frm: str,
     to: str,
     on_date: date,
+    result_limit: int = 100,
+    day_row_cap: int = 500,
 ) -> list[TripListItem]:
+    # Range filter uses departs_at index; ``cast(..., Date) == ...`` often cannot.
+    cap = max(1, min(day_row_cap, 2000))
+    lim = max(1, min(result_limit, 500))
+    day_start = datetime.combine(on_date, time.min)
+    day_end = day_start + timedelta(days=1)
     result = await session.execute(
         select(Trip)
         .options(selectinload(Trip.bus), selectinload(Trip.route))
-        .where(cast(Trip.departs_at, Date) == on_date)
+        .where(Trip.departs_at >= day_start, Trip.departs_at < day_end)
         .order_by(Trip.departs_at)
+        .limit(cap)
     )
     trips = result.scalars().unique().all()
-    out: list[TripListItem] = []
+    matching: list[Trip] = []
     for trip in trips:
         path = trip.route.ordered_path()
-        if not route_path_matches(path, frm, to):
-            continue
-        out.append(await trip_to_list_item(session, trip))
-    return out
+        if route_path_matches(path, frm, to):
+            matching.append(trip)
+            if len(matching) >= lim:
+                break
+    if not matching:
+        return []
+    counts = await count_available_seats_batch(session, [t.id for t in matching])
+    return [trip_to_list_item_sync(t, counts.get(t.id, 0)) for t in matching]
 
 
 async def resolve_or_create_walk_in_customer(db: AsyncSession, contact: AgentWalkInContact) -> int:

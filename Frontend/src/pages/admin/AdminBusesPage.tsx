@@ -83,8 +83,8 @@ export function AdminBusesPage() {
     setErr(null);
     try {
       const [b, rt] = await Promise.all([adminListBuses(), adminListRoutes()]);
-      setRows(b);
-      setRoutes(rt);
+      setRows(b.items);
+      setRoutes(rt.items);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Failed to load buses");
     }

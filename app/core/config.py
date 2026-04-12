@@ -10,6 +10,9 @@ class Settings(BaseSettings):
 
     # Env: ``DATABASE_URL``. Used for every DB access (``app.db.session`` → ``get_db`` / lifespan / scripts).
     database_url: str = "postgresql+asyncpg://app_user:app_password@localhost:5432/ticket_db"
+    # SQLAlchemy async pool (raise under load if too small; lower if your DB has strict connection limits).
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret_key: str = "replace_me"
@@ -26,9 +29,10 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "https://ai-powered-ticket-management.vercel.app"
     )
-    # Optional extra CORS match (regex), e.g. Vercel previews: ``https://.*\\.vercel\\.app``
-    # or Render: ``https://.*\\.onrender\\.com`` — set via ``CORS_ORIGIN_REGEX``.
-    cors_origin_regex: str | None = None
+    # Extra CORS match (regex). Vercel *preview* URLs (e.g. ``project-abc123.vercel.app``) are not
+    # the same origin as production ``project.vercel.app``; without this, previews get CORS errors.
+    # Override on the API host (e.g. Render ``CORS_ORIGIN_REGEX``) if you need a stricter pattern.
+    cors_origin_regex: str | None = r"^https://([a-z0-9][a-z0-9-]*\.)+vercel\.app$"
 
     # On-disk store for admin-uploaded agent profile photos (served under /api/v1/media/...).
     media_root: Path = Path("uploads")

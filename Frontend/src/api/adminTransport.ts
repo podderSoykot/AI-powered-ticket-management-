@@ -2,6 +2,7 @@ import { apiFetch } from "./http";
 import type {
   BusOut,
   BusWithScheduleOut,
+  OffsetPage,
   RouteOut,
   TripListItem,
 } from "./types";
@@ -49,8 +50,10 @@ export type TripUpdatePayload = {
   ticket_price?: number;
 };
 
-export async function adminListBuses(): Promise<BusOut[]> {
-  return apiFetch<BusOut[]>("/api/v1/admin/transport/buses");
+export async function adminListBuses(limit = 500, offset = 0): Promise<OffsetPage<BusOut>> {
+  return apiFetch<OffsetPage<BusOut>>(
+    `/api/v1/admin/transport/buses?limit=${limit}&offset=${offset}`
+  );
 }
 
 export async function adminCreateBusWithSchedule(
@@ -78,8 +81,10 @@ export async function adminDeleteBus(busId: number): Promise<void> {
   });
 }
 
-export async function adminListRoutes(): Promise<RouteOut[]> {
-  return apiFetch<RouteOut[]>("/api/v1/admin/transport/routes");
+export async function adminListRoutes(limit = 500, offset = 0): Promise<OffsetPage<RouteOut>> {
+  return apiFetch<OffsetPage<RouteOut>>(
+    `/api/v1/admin/transport/routes?limit=${limit}&offset=${offset}`
+  );
 }
 
 export async function adminCreateRoute(
@@ -97,8 +102,10 @@ export async function adminDeleteRoute(routeId: number): Promise<void> {
   });
 }
 
-export async function adminListTrips(): Promise<TripListItem[]> {
-  return apiFetch<TripListItem[]>("/api/v1/admin/transport/trips");
+export async function adminListTrips(limit = 500, offset = 0): Promise<OffsetPage<TripListItem>> {
+  return apiFetch<OffsetPage<TripListItem>>(
+    `/api/v1/admin/transport/trips?limit=${limit}&offset=${offset}`
+  );
 }
 
 export async function adminCreateTrip(

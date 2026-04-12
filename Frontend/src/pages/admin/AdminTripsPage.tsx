@@ -50,9 +50,9 @@ export function AdminTripsPage() {
         adminListBuses(),
         adminListRoutes(),
       ]);
-      setTrips(t);
-      setBuses(b);
-      setRoutes(r);
+      setTrips(t.items);
+      setBuses(b.items);
+      setRoutes(r.items);
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "Failed to load data");
     }
