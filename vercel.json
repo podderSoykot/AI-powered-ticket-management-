@@ -2,5 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "cd Frontend && npm ci",
   "buildCommand": "cd Frontend && npm run build",
-  "outputDirectory": "Frontend/dist"
+  "outputDirectory": "Frontend/dist",
+  "build": {
+    "env": {
+      "VITE_API_BASE": "https://ai-ticket-8bpb.onrender.com"
+    }
+  }
 }
