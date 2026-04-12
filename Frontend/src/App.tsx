@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AdminLayout } from "./components/AdminLayout";
 import { Layout } from "./components/Layout";
+import { SupportChatWidget } from "./components/SupportChatWidget";
 import { RequireAdmin } from "./components/RequireAdmin";
 import { RequireAgent } from "./components/RequireAgent";
 import { AuthProvider } from "./context/AuthContext";
@@ -52,6 +53,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>
+        <SupportChatWidget />
       </AuthProvider>
     </BrowserRouter>
   );
