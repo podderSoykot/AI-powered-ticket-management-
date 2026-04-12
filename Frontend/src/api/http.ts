@@ -34,13 +34,39 @@ export async function apiFetch<T>(
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
+  const url = apiUrl(path);
+  const fetchInit: RequestInit = {
+    ...rest,
+    headers,
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+    credentials: rest.credentials ?? "omit",
+    mode: rest.mode ?? "cors",
+  };
+
   let res: Response;
   try {
-    res = await fetch(apiUrl(path), {
-      ...rest,
-      headers,
-      body: json !== undefined ? JSON.stringify(json) : rest.body,
-    });
+    // Render cold starts can make the first cross-origin request fail with TypeError; retry briefly.
+    res = await (async (): Promise<Response> => {
+      const maxAttempts = API_BASE ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        try {
+          return await fetch(url, fetchInit);
+        } catch (e) {
+          if (
+            attempt + 1 < maxAttempts &&
+            e instanceof TypeError &&
+            API_BASE &&
+            typeof navigator !== "undefined" &&
+            navigator.onLine !== false
+          ) {
+            await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+            continue;
+          }
+          throw e;
+        }
+      }
+      throw new Error("fetch retry exhausted");
+    })();
   } catch (e) {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const prodMissingBase = import.meta.env.PROD && !API_BASE;

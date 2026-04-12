@@ -52,8 +52,22 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
+    # Always merged into ``cors_origin_list()`` so a bad or partial ``CORS_ORIGINS`` on the host
+    # (e.g. duplicate keys in .env, placeholder URLs) cannot drop the production Vercel UI.
+    _CORS_FALLBACK_ORIGINS: tuple[str, ...] = (
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://ai-powered-ticket-management.vercel.app",
+    )
+
     def cors_origin_list(self) -> list[str]:
-        return [x.strip() for x in self.cors_origins.split(",") if x.strip()]
+        def _one(s: str) -> str:
+            t = s.strip().strip('"').strip("'")
+            return t.rstrip("/")
+
+        parsed = [_one(x) for x in self.cors_origins.split(",") if _one(x)]
+        merged: list[str] = list(dict.fromkeys([*parsed, *self._CORS_FALLBACK_ORIGINS]))
+        return merged
 
     @property
     def agent_photos_path(self) -> Path:
