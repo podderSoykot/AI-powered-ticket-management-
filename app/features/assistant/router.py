@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_optional_user
+from app.core.timing import async_timed_section
 from app.db.session import get_db
 from app.features.assistant.schemas import (
     AssistantAnalyzeTextRequest,
@@ -57,8 +58,11 @@ async def assistant_chat(
     if payload.ticket_id is not None:
         if user is None:
             raise HTTPException(status_code=401, detail="Sign in to link a support ticket")
-        row = await db.execute(select(Ticket).where(Ticket.id == payload.ticket_id))
-        ticket_row = row.scalar_one_or_none()
+        async with async_timed_section(
+            "assistant_chat.ticket_lookup", ticket_id=payload.ticket_id
+        ):
+            row = await db.execute(select(Ticket).where(Ticket.id == payload.ticket_id))
+            ticket_row = row.scalar_one_or_none()
         if not ticket_row:
             raise HTTPException(status_code=404, detail="Ticket not found")
         if ticket_row.created_by != user.id:
@@ -74,25 +78,32 @@ async def assistant_chat(
         else None
     )
 
-    reply, analysis, d_title, d_desc = await run_chat_turn(
-        messages=payload.messages,
-        pasted_ticket_text=payload.pasted_ticket_text,
-        ticket=ticket_row,
-        augment_context=augment,
-    )
+    async with async_timed_section("assistant_chat.run_chat_turn"):
+        reply, analysis, d_title, d_desc = await run_chat_turn(
+            messages=payload.messages,
+            pasted_ticket_text=payload.pasted_ticket_text,
+            ticket=ticket_row,
+            augment_context=augment,
+        )
 
     bus_trips: list | None = None
     bus_meta: ParsedBusSearchMeta | None = None
     bus_searched = False
     if parsed_nl and should_run_live_bus_search(last_user):
         bus_searched = True
-        bus_trips = await search_trips(
-            db,
-            frm=parsed_nl.frm,
-            to=parsed_nl.to,
-            on_date=parsed_nl.on_date,
-            result_limit=20,
-        )
+        async with async_timed_section(
+            "assistant_chat.search_trips",
+            origin=parsed_nl.frm,
+            destination=parsed_nl.to,
+            date=str(parsed_nl.on_date),
+        ):
+            bus_trips = await search_trips(
+                db,
+                frm=parsed_nl.frm,
+                to=parsed_nl.to,
+                on_date=parsed_nl.on_date,
+                result_limit=20,
+            )
         bus_meta = ParsedBusSearchMeta(
             origin=parsed_nl.frm,
             destination=parsed_nl.to,

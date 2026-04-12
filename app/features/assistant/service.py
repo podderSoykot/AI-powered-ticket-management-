@@ -8,6 +8,7 @@ from collections.abc import Sequence
 import httpx
 
 from app.core.config import settings
+from app.core.timing import async_timed_section
 from app.features.ai.schemas import TicketAIClassification
 from app.features.ai.service import classify_support_ticket
 from app.features.assistant.schemas import AssistantAnalysis, ChatMessage
@@ -180,11 +181,12 @@ async def _openai_assistant_reply(
 
 
 async def analyze_text_block(text: str) -> tuple[AssistantAnalysis, TicketAIClassification]:
-    clf = await classify_support_ticket(
-        title="Pasted ticket / confirmation",
-        description=text[:12000],
-        structured_context=None,
-    )
+    async with async_timed_section("assistant.analyze_text.classify"):
+        clf = await classify_support_ticket(
+            title="Pasted ticket / confirmation",
+            description=text[:12000],
+            structured_context=None,
+        )
     intents = detect_intents(text)
     analysis = _analysis_from_classification(clf, intents=intents, text_for_intents=text)
     return analysis, clf
@@ -221,11 +223,12 @@ async def run_chat_turn(
     if prefix_parts:
         nlp_body = "\n\n".join(prefix_parts) + f"\n\n--- Latest passenger message ---\n{nlp_body}"
 
-    clf = await classify_support_ticket(
-        title="Chat: passenger message",
-        description=nlp_body[:12000],
-        structured_context=structured,
-    )
+    async with async_timed_section("assistant.chat.classify_support_ticket"):
+        clf = await classify_support_ticket(
+            title="Chat: passenger message",
+            description=nlp_body[:12000],
+            structured_context=structured,
+        )
     intents = detect_intents(last_user) + detect_intents(pasted_ticket_text or "")
     intents = list(dict.fromkeys(intents))
     analysis = _analysis_from_classification(clf, intents=intents, text_for_intents=last_user)
@@ -237,9 +240,10 @@ async def run_chat_turn(
         extra_parts.append(aug[:2000])
     extra = "\n\n".join(extra_parts) if extra_parts else None
 
-    reply = await _openai_assistant_reply(messages=messages, analysis=analysis, extra_context=extra)
-    if not reply:
-        reply = _kb_paragraph(clf, intents)
+    async with async_timed_section("assistant.chat.openai_or_fallback_reply"):
+        reply = await _openai_assistant_reply(messages=messages, analysis=analysis, extra_context=extra)
+        if not reply:
+            reply = _kb_paragraph(clf, intents)
 
     d_title, d_desc = _draft_fields(last_user, clf)
     return reply, analysis, d_title, d_desc

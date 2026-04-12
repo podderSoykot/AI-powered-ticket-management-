@@ -8,7 +8,8 @@ export function Layout() {
 
   return (
     <div className="app-shell">
-      <header className="top-nav">        <Link to="/" className="brand">
+      <header className="top-nav">
+        <Link to="/" className="brand">
           <span className="brand-mark" />
           BusTickets
         </Link>
@@ -16,7 +17,7 @@ export function Layout() {
           <NavLink to="/" end>
             Search
           </NavLink>
-          <NavLink to="/support-assistant">Support AI</NavLink>
+          <NavLink to="/support-assistant">Assistant</NavLink>
           {user && (
             <>
               <NavLink to="/bookings">My bookings</NavLink>
@@ -58,7 +59,8 @@ export function Layout() {
       </header>
       <main className={wideMain ? "main-content main-wide" : "main-content"}>
         <Outlet />
-      </main>      <footer className="site-footer">
+      </main>
+      <footer className="site-footer">
         API docs: <a href="http://127.0.0.1:8000/docs">/docs</a> · Dev proxy{" "}
         <code>/api</code> → FastAPI
       </footer>

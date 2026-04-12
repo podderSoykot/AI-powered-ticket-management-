@@ -1,3 +1,4 @@
+import asyncio
 import json
 from typing import Any
 
@@ -5,7 +6,12 @@ from redis.asyncio import Redis
 
 from app.core.config import settings
 
-redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+redis_client = Redis.from_url(
+    settings.redis_url,
+    decode_responses=True,
+    socket_connect_timeout=settings.redis_socket_connect_timeout,
+    socket_timeout=settings.redis_socket_timeout,
+)
 
 
 async def get_json(key: str) -> Any | None:
@@ -46,17 +52,22 @@ async def invalidate_transport_search_cache() -> None:
 
 
 async def get_json_safe(key: str) -> Any | None:
-    """Like get_json but returns None if Redis is unavailable."""
+    """Like get_json but returns None if Redis is unavailable or too slow."""
     try:
-        return await get_json(key)
-    except Exception:
+        return await asyncio.wait_for(
+            get_json(key), timeout=settings.redis_command_timeout
+        )
+    except (asyncio.TimeoutError, Exception):
         return None
 
 
 async def set_json_safe(key: str, data: Any, ttl_seconds: int = 60) -> bool:
     """Returns False if Redis write failed (caller may ignore idempotency cache)."""
     try:
-        await set_json(key, data, ttl_seconds=ttl_seconds)
+        await asyncio.wait_for(
+            set_json(key, data, ttl_seconds=ttl_seconds),
+            timeout=settings.redis_command_timeout,
+        )
         return True
-    except Exception:
+    except (asyncio.TimeoutError, Exception):
         return False

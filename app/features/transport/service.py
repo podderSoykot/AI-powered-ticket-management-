@@ -15,9 +15,10 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, selectinload
 
 from app.core.security import get_password_hash
+from app.core.timing import async_timed_section
 from app.features.transport.models import (
     AgentCommissionPayoutRequest,
     Booking,
@@ -215,25 +216,51 @@ async def search_trips(
     lim = max(1, min(result_limit, 500))
     day_start = datetime.combine(on_date, time.min)
     day_end = day_start + timedelta(days=1)
-    result = await session.execute(
-        select(Trip)
-        .options(selectinload(Trip.bus), selectinload(Trip.route))
+
+    day_trip_ids = select(Trip.id).where(
+        Trip.departs_at >= day_start, Trip.departs_at < day_end
+    )
+    avail_sq = (
+        select(
+            TripSeat.trip_id.label("tid"),
+            func.count(TripSeat.id).label("acount"),
+        )
+        .where(
+            TripSeat.status == "available",
+            TripSeat.trip_id.in_(day_trip_ids),
+        )
+        .group_by(TripSeat.trip_id)
+    ).subquery()
+
+    # One round-trip: trip + route + bus + available seat counts (avoids selectinload + extra COUNT query).
+    stmt = (
+        select(Trip, func.coalesce(avail_sq.c.acount, 0).label("available_seats"))
+        .join(Trip.route)
+        .join(Trip.bus)
+        .outerjoin(avail_sq, avail_sq.c.tid == Trip.id)
+        .options(contains_eager(Trip.route), contains_eager(Trip.bus))
         .where(Trip.departs_at >= day_start, Trip.departs_at < day_end)
         .order_by(Trip.departs_at)
         .limit(cap)
     )
-    trips = result.scalars().unique().all()
-    matching: list[Trip] = []
-    for trip in trips:
-        path = trip.route.ordered_path()
-        if route_path_matches(path, frm, to):
-            matching.append(trip)
-            if len(matching) >= lim:
-                break
+
+    matching: list[tuple[Trip, int]] = []
+    async with async_timed_section("search_trips.load_day_rows", day_cap=cap):
+        rows = (await session.execute(stmt)).all()
+
+    async with async_timed_section(
+        "search_trips.python_route_filter", loaded=len(rows), result_limit=lim
+    ):
+        for trip, avail in rows:
+            path = trip.route.ordered_path()
+            if route_path_matches(path, frm, to):
+                matching.append((trip, int(avail)))
+                if len(matching) >= lim:
+                    break
+
     if not matching:
         return []
-    counts = await count_available_seats_batch(session, [t.id for t in matching])
-    return [trip_to_list_item_sync(t, counts.get(t.id, 0)) for t in matching]
+    return [trip_to_list_item_sync(t, a) for t, a in matching]
 
 
 async def resolve_or_create_walk_in_customer(db: AsyncSession, contact: AgentWalkInContact) -> int:
