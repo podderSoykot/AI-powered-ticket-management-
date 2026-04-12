@@ -47,6 +47,29 @@ def test_assistant_chat_weather_timing_returns_advice_cards(client):
     assert "Travel timing" in body["reply"] or "forecast" in body["reply"].lower()
 
 
+def test_assistant_chat_greeting_uses_chitchat_fast_path(client):
+    r = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "Good morning!"}]},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "Hello" in body["reply"] or "hello" in body["reply"].lower()
+    assert body["analysis"]["model_used"] == "assistant:chitchat-v1"
+    assert "smalltalk_greeting" in body["analysis"]["intents_detected"]
+
+
+def test_assistant_chat_thanks_uses_chitchat(client):
+    r = client.post(
+        "/api/v1/assistant/chat",
+        json={"messages": [{"role": "user", "content": "Thank you!"}]},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert "welcome" in body["reply"].lower()
+    assert body["analysis"]["model_used"] == "assistant:chitchat-v1"
+
+
 def test_assistant_chat_nl_bus_query_returns_parsed_search(client):
     r = client.post(
         "/api/v1/assistant/chat",

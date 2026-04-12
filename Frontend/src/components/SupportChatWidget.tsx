@@ -3,14 +3,8 @@ import { Link, useLocation } from "react-router-dom";
 import { assistantChat, type ChatMessage, type TravelAdviceCard } from "../api/assistant";
 import type { TripListItem } from "../api/types";
 import { ApiError } from "../api/http";
+import { assistantWelcomeMarkdown } from "../lib/supportChatWelcome";
 import { renderAssistantMarkdown } from "../lib/supportChatMarkdown";
-
-const WELCOME: ChatMessage = {
-  role: "assistant",
-  content:
-    "Hi — ask about **buses** (e.g. Faridpur to Madhukhali), **weather / best time** to travel, or support. " +
-    "Open the **full assistant** for ticket scan and filing complaints.",
-};
 
 /**
  * Fixed bottom-right launcher: click to expand a chat panel and type. Mounted at app root so it appears on every route.
@@ -19,7 +13,9 @@ const WELCOME: ChatMessage = {
 export function SupportChatWidget() {
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([WELCOME]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+    { role: "assistant", content: assistantWelcomeMarkdown({ compact: true }) },
+  ]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

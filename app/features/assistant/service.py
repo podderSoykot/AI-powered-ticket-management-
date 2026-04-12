@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.timing import async_timed_section
 from app.features.ai.schemas import TicketAIClassification
 from app.features.ai.service import classify_support_ticket
+from app.features.assistant.chitchat import maybe_chitchat_response
 from app.features.assistant.schemas import AssistantAnalysis, ChatMessage
 from app.features.assistant.travel_advice import detect_weather_timing_intent
 from app.features.tickets.model import Ticket
@@ -202,6 +203,15 @@ async def run_chat_turn(
     last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
     if not last_user.strip():
         last_user = messages[-1].content
+
+    has_structured = bool((pasted_ticket_text or "").strip() or ticket is not None)
+    chit = maybe_chitchat_response(
+        last_user,
+        has_structured_context=has_structured or bool((augment_context or "").strip()),
+    )
+    if chit is not None:
+        reply, analysis = chit
+        return reply, analysis, None, None
 
     ctx_chunks: list[str] = []
     if pasted_ticket_text:

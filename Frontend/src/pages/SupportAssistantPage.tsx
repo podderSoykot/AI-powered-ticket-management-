@@ -12,6 +12,7 @@ import type { TripListItem } from "../api/types";
 import { createSupportTicket } from "../api/tickets";
 import { ApiError } from "../api/http";
 import { useAuth } from "../context/AuthContext";
+import { assistantWelcomeMarkdown } from "../lib/supportChatWelcome";
 import { renderAssistantMarkdown, renderInlineMarkdown } from "../lib/supportChatMarkdown";
 
 function ToolsSection({ title, children }: { title: string; children: ReactNode }) {
@@ -27,13 +28,8 @@ export function SupportAssistantPage() {
   const { user } = useAuth();
   const [pastedTicket, setPastedTicket] = useState("");
   const [ticketId, setTicketId] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: "assistant",
-      content:
-        "Ask about **buses** (e.g. Faridpur to Madhukhali), **weather and timing**, or support. " +
-        "Use the **Help** button on other pages for the same assistant in a compact window.",
-    },
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+    { role: "assistant", content: assistantWelcomeMarkdown({ compact: false }) },
   ]);
   const [input, setInput] = useState("");
   const [analysis, setAnalysis] = useState<AssistantAnalysis | null>(null);
