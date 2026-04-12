@@ -12,7 +12,7 @@ The backend is **FastAPI** with **PostgreSQL** and **Redis**; the UI is **React 
 | **Backend API** (Render — FastAPI) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
 | **OpenAPI / Swagger** | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
 
-Production UI should set **`VITE_API_BASE`** on Vercel to the Render API origin above so the browser calls the deployed API (see `Frontend/src/config.ts`).
+**Vercel → API:** in the Vercel project, set **`VITE_API_BASE`** (no trailing slash) to your Render API origin—for example `https://ai-powered-ticket-management-8lgt.onrender.com`—for **All Environments** (or at least **Production** and **Preview**), then **redeploy** so Vite embeds it in the build. **Render → CORS:** set `CORS_ORIGINS` to include `https://ai-powered-ticket-management.vercel.app` and keep `CORS_ORIGIN_REGEX` so **preview** deploys (`*.vercel.app`) are allowed (see root `.env.example`).
 
 ---
 
@@ -118,8 +118,8 @@ Full environment reference: **`.env.example`**. User-facing flows: **`docs/USER_
 ## Deployment notes
 
 - **API**: any ASGI host (e.g. Render, Railway, Fly) with `DATABASE_URL` and `REDIS_URL` set; run `uvicorn main:app`.
-- **Frontend**: static build (`npm run build` in `Frontend/`) on Vercel or similar; set **`VITE_API_BASE`** to the public API URL.
-- **CORS**: set `CORS_ORIGINS` and, for Vercel previews, `CORS_ORIGIN_REGEX` as in `.env.example`.
+- **Frontend (Vercel)**: deploy the **`Frontend/`** directory as the Vite app. Set **`VITE_API_BASE`** in **Project → Settings → Environment Variables** (e.g. **All Environments**) to your public API URL, then **redeploy** so the client bundle includes it. See `Frontend/.env.example` and `Frontend/src/config.ts`.
+- **CORS (Render)**: the browser calls the API from an **origin** (`https://…vercel.app`). Set **`CORS_ORIGINS`** to your production UI origin (comma-separated, no trailing slashes). Keep **`CORS_ORIGIN_REGEX`** for Vercel preview URLs unless you disable previews. Do **not** set `CORS_ORIGIN_REGEX` to an empty string on Render unless you intend to block all regex-based origins. Defaults match `app/core/config.py` and `.env.example`.
 - **Uploads (`MEDIA_ROOT`)**: user avatars and agent photos are stored on the **local filesystem** under `uploads/` by default. On hosts with an **ephemeral disk** (typical Render web services), files disappear on redeploy while `users.avatar_url` may still point at old paths — the API then omits broken avatar URLs in JSON and tickets; for durable avatars attach a **persistent disk** to the service or use object storage (S3/R2) and store public URLs.
 
 ---
