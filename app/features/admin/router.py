@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -11,7 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import require_roles
 from app.core.config import settings
 from app.core.security import get_password_hash
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.features.tickets.model import Ticket
 from app.features.transport.models import Booking as TransportBooking
 from app.features.transport.models import Bus, Route, Trip
@@ -54,70 +55,88 @@ def _segment_label(booking: TransportBooking) -> str | None:
     return None
 
 
+def _scalar_count(model, *where):
+    q = select(func.count(model.id))
+    if where:
+        q = q.where(*where)
+    return q.scalar_subquery()
+
+
 @router.get("/dashboard")
-async def dashboard(
-    _: User = Depends(require_roles("admin")),
-    db: AsyncSession = Depends(get_db),
-):
-    total_tickets = await db.scalar(select(func.count(Ticket.id)))
-    open_tickets = await db.scalar(
-        select(func.count(Ticket.id)).where(Ticket.status == "open")
-    )
-    high_priority_tickets = await db.scalar(
-        select(func.count(Ticket.id)).where(Ticket.priority.in_(["high", "critical"]))
-    )
+async def dashboard(_: User = Depends(require_roles("admin"))):
+    """Few DB round-trips: one SELECT of scalar subqueries + two GROUP BYs (parallel on separate sessions)."""
+    now = datetime.utcnow()
+    week_ago = now - timedelta(days=7)
 
     dept_label = func.coalesce(Ticket.routing_department, literal("unclassified"))
-    dept_rows = await db.execute(select(dept_label, func.count(Ticket.id)).group_by(dept_label))
-    tickets_by_department = {row[0]: int(row[1]) for row in dept_rows.all()}
-
+    dept_stmt = select(dept_label, func.count(Ticket.id)).group_by(dept_label)
     sent_label = func.coalesce(Ticket.ai_sentiment, literal("unknown"))
-    sent_rows = await db.execute(select(sent_label, func.count(Ticket.id)).group_by(sent_label))
-    tickets_by_sentiment = {row[0]: int(row[1]) for row in sent_rows.all()}
+    sent_stmt = select(sent_label, func.count(Ticket.id)).group_by(sent_label)
 
-    now = datetime.utcnow()
-    total_buses = await db.scalar(select(func.count(Bus.id)))
-    total_routes = await db.scalar(select(func.count(Route.id)))
-    total_trips = await db.scalar(select(func.count(Trip.id)))
-    upcoming_trips = await db.scalar(
-        select(func.count(Trip.id)).where(Trip.departs_at >= now)
-    )
-    total_bookings = await db.scalar(select(func.count(TransportBooking.id)))
-    revenue = await db.scalar(
+    agg_stmt = select(
+        _scalar_count(Ticket).label("total_tickets"),
+        _scalar_count(Ticket, Ticket.status == "open").label("open_tickets"),
+        _scalar_count(Ticket, Ticket.priority.in_(["high", "critical"])).label(
+            "high_priority_tickets"
+        ),
+        _scalar_count(Bus).label("total_buses"),
+        _scalar_count(Route).label("total_routes"),
+        _scalar_count(Trip).label("total_trips"),
+        _scalar_count(Trip, Trip.departs_at >= now).label("upcoming_trips"),
+        _scalar_count(TransportBooking).label("total_bookings"),
         select(func.coalesce(func.sum(TransportBooking.total_amount), 0))
-    )
-    week_ago = now - timedelta(days=7)
-    bookings_7d = await db.scalar(
-        select(func.count(TransportBooking.id)).where(TransportBooking.created_at >= week_ago)
+        .scalar_subquery()
+        .label("revenue"),
+        _scalar_count(TransportBooking, TransportBooking.created_at >= week_ago).label("bookings_7d"),
+        _scalar_count(User).label("total_users"),
+        _scalar_count(User, User.role == "admin").label("users_admin"),
+        _scalar_count(User, User.role == "agent").label("users_agent"),
+        _scalar_count(User, User.role == "customer").label("users_customer"),
     )
 
-    total_users = await db.scalar(select(func.count(User.id)))
-    users_admin = await db.scalar(select(func.count(User.id)).where(User.role == "admin"))
-    users_agent = await db.scalar(select(func.count(User.id)).where(User.role == "agent"))
-    users_customer = await db.scalar(select(func.count(User.id)).where(User.role == "customer"))
+    async def _dashboard_agg_row():
+        async with SessionLocal() as s:
+            return (await s.execute(agg_stmt)).one()
 
+    async def _ticket_dept_counts() -> dict[str, int]:
+        async with SessionLocal() as s:
+            r = await s.execute(dept_stmt)
+            return {row[0]: int(row[1]) for row in r.all()}
+
+    async def _ticket_sent_counts() -> dict[str, int]:
+        async with SessionLocal() as s:
+            r = await s.execute(sent_stmt)
+            return {row[0]: int(row[1]) for row in r.all()}
+
+    agg_row, tickets_by_department, tickets_by_sentiment = await asyncio.gather(
+        _dashboard_agg_row(),
+        _ticket_dept_counts(),
+        _ticket_sent_counts(),
+    )
+
+    m = agg_row._mapping
     return {
-        "total_tickets": total_tickets or 0,
-        "open_tickets": open_tickets or 0,
-        "high_priority_tickets": high_priority_tickets or 0,
+        "total_tickets": int(m["total_tickets"] or 0),
+        "open_tickets": int(m["open_tickets"] or 0),
+        "high_priority_tickets": int(m["high_priority_tickets"] or 0),
         "ticket_insights": {
             "by_department": tickets_by_department,
             "by_sentiment": tickets_by_sentiment,
         },
         "users": {
-            "total": total_users or 0,
-            "admins": users_admin or 0,
-            "agents": users_agent or 0,
-            "customers": users_customer or 0,
+            "total": int(m["total_users"] or 0),
+            "admins": int(m["users_admin"] or 0),
+            "agents": int(m["users_agent"] or 0),
+            "customers": int(m["users_customer"] or 0),
         },
         "transport": {
-            "buses": total_buses or 0,
-            "routes": total_routes or 0,
-            "trips": total_trips or 0,
-            "upcoming_trips": upcoming_trips or 0,
-            "bookings": total_bookings or 0,
-            "bookings_last_7_days": bookings_7d or 0,
-            "total_revenue_bdt": float(revenue or 0),
+            "buses": int(m["total_buses"] or 0),
+            "routes": int(m["total_routes"] or 0),
+            "trips": int(m["total_trips"] or 0),
+            "upcoming_trips": int(m["upcoming_trips"] or 0),
+            "bookings": int(m["total_bookings"] or 0),
+            "bookings_last_7_days": int(m["bookings_7d"] or 0),
+            "total_revenue_bdt": float(m["revenue"] or 0),
         },
     }
 
