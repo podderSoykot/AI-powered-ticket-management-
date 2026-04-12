@@ -34,10 +34,14 @@ class Settings(BaseSettings):
         "http://localhost:5173,http://127.0.0.1:5173,"
         "https://ai-powered-ticket-management.vercel.app"
     )
-    # Extra CORS match (regex). Vercel *preview* URLs (e.g. ``project-abc123.vercel.app``) are not
-    # the same origin as production ``project.vercel.app``; without this, previews get CORS errors.
-    # Override on the API host (e.g. Render ``CORS_ORIGIN_REGEX``) if you need a stricter pattern.
-    cors_origin_regex: str | None = r"^https://([a-z0-9][a-z0-9-]*\.)+vercel\.app$"
+    # Extra CORS match (regex). Covers:
+    # - Vercel previews: ``*.vercel.app`` (production exact origin should still be in ``cors_origins``).
+    # - Render host: ``*.onrender.com`` so **Swagger “Try it out”** on ``https://YOUR-SERVICE.onrender.com/docs``
+    #   works (browser sends ``Origin: https://YOUR-SERVICE.onrender.com`` on JSON POST preflight).
+    # Tighten on a private API (e.g. drop ``onrender``) if you do not host on Render.
+    cors_origin_regex: str | None = (
+        r"^https://((([a-z0-9][a-z0-9-]*\.)+vercel\.app)|([a-z0-9][a-z0-9-]*\.onrender\.com))$"
+    )
 
     # On-disk store for admin-uploaded agent profile photos (served under /api/v1/media/...).
     media_root: Path = Path("uploads")
