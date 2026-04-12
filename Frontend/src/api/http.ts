@@ -50,10 +50,12 @@ export async function apiFetch<T>(
         hint =
           "This production build has no API base URL. Redeploy from the current repo (vite.config.ts embeds a default), or set VITE_API_BASE on Vercel for Production and Preview, then redeploy.";
       } else if (API_BASE) {
+        const cause = e instanceof Error && e.message ? ` (${e.message})` : "";
         hint =
-          `Request to ${API_BASE} failed from origin ${origin || "(unknown)"}. ` +
+          `Request to ${API_BASE} failed from origin ${origin || "(unknown)"}${cause}. ` +
           `If this is a browser app on another host, add that exact origin to CORS_ORIGINS on the API (and CORS_ORIGIN_REGEX for *.vercel.app previews). ` +
-          `If the API host is wrong, set VITE_API_BASE and rebuild.`;
+          `If the API host is wrong, set VITE_API_BASE and rebuild. ` +
+          `Check .env for duplicate CORS_ORIGINS keys — the last one wins.`;
       } else if (import.meta.env.DEV) {
         hint =
           "Cannot reach the API. From the repo root run: uvicorn main:app --reload --port 8000 (or set VITE_DEV_PROXY_TARGET in Frontend/.env.local). " +
