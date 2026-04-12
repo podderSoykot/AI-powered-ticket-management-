@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, require_roles
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.features.transport.models import Booking, BookingLine, Trip
 from app.features.transport.schemas import (
     AgentCashConfirmOut,
@@ -82,7 +82,6 @@ async def search_transport_trips(
         ),
     ],
     limit: int = Query(default=100, ge=1, le=500, description="Max trips returned after route match"),
-    db: AsyncSession = Depends(get_db),
 ):
     try:
         travel_date = parse_travel_date(date_raw)
@@ -91,12 +90,14 @@ async def search_transport_trips(
     cache_key = "trips:search:" + hashlib.sha256(
         f"{frm.strip().lower()}|{to.strip().lower()}|{date_raw}|{limit}".encode()
     ).hexdigest()
+    # Redis first — no DB session yet (slow Redis must not hold a pool connection).
     cached = await get_json_safe(cache_key)
     if cached is not None:
         return [TripListItem.model_validate(x) for x in cached]
-    items = await search_trips(
-        db, frm=frm.strip(), to=to.strip(), on_date=travel_date, result_limit=limit
-    )
+    async with SessionLocal() as db:
+        items = await search_trips(
+            db, frm=frm.strip(), to=to.strip(), on_date=travel_date, result_limit=limit
+        )
     await set_json_safe(
         cache_key, [x.model_dump(mode="json") for x in items], ttl_seconds=15
     )

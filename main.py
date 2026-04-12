@@ -1,8 +1,11 @@
+import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
+from starlette.requests import Request
 
 from app.api.v1.router import api_router
 from app.core.config import settings
@@ -42,6 +45,27 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+
+_perf_log = logging.getLogger("app.perf")
+
+
+@app.middleware("http")
+async def perf_request_logging(request: Request, call_next):
+    """Log total request time; adds X-Process-Time-Ms for quick client checks."""
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    _perf_log.info(
+        "http method=%s path=%s status=%s elapsed_ms=%.2f",
+        request.method,
+        request.url.path,
+        response.status_code,
+        elapsed_ms,
+    )
+    response.headers["X-Process-Time-Ms"] = f"{elapsed_ms:.2f}"
+    return response
+
+
 _cors_regex = (settings.cors_origin_regex or "").strip() or None
 app.add_middleware(
     CORSMiddleware,

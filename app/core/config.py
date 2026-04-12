@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     db_pool_size: int = 5
     db_max_overflow: int = 10
     redis_url: str = "redis://localhost:6379/0"
+    # Fail fast when Redis is down or far away (avoids multi-second hangs on trip search, etc.).
+    redis_socket_connect_timeout: float = 2.0
+    redis_socket_timeout: float = 2.0
+    # Upper bound for individual cache read/write coroutines (belt-and-suspenders).
+    redis_command_timeout: float = 2.0
 
     jwt_secret_key: str = "replace_me"
     jwt_algorithm: str = "HS256"
