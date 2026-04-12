@@ -21,11 +21,13 @@ class Settings(BaseSettings):
     openai_api_key: str | None = None
     openai_chat_model: str = "gpt-4o-mini"
 
-    # Comma-separated origins for browser clients (no wildcards). Dev: Vite on 5173.
-    # Production: add your static host, e.g. https://your-frontend.onrender.com
-    cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
-    # Optional extra CORS match (regex). Example for Render-hosted frontends:
-    # ``https://.*\\.onrender\\.com`` — set via ``CORS_ORIGIN_REGEX`` in .env / host env.
+    # Comma-separated origins for browser clients (no wildcards). Includes production UI on Vercel.
+    cors_origins: str = (
+        "http://localhost:5173,http://127.0.0.1:5173,"
+        "https://ai-powered-ticket-management.vercel.app"
+    )
+    # Optional extra CORS match (regex), e.g. Vercel previews: ``https://.*\\.vercel\\.app``
+    # or Render: ``https://.*\\.onrender\\.com`` — set via ``CORS_ORIGIN_REGEX``.
     cors_origin_regex: str | None = None
 
     # On-disk store for admin-uploaded agent profile photos (served under /api/v1/media/...).
