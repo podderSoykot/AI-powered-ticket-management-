@@ -39,6 +39,30 @@ _RE_PLAIN_TO = re.compile(
     re.I,
 )
 
+def _no_trips_spelling_hint(frm: str, to: str) -> str:
+    """Short NLP hint when zero trips — common BD city spelling variants."""
+    parts: list[str] = []
+    for label in (frm, to):
+        low = label.strip().lower()
+        if re.search(r"chit+a+g?ong|chatt+o?g?ram|chitt+agang", low):
+            parts.append(
+                "**Chittagong / Chattogram:** spellings like *Chitagong* are treated the same as *Chittagong* "
+                "or *Chattogram* for matching."
+            )
+            break
+        if re.search(r"jess?o+r|jash?o+r|josh?o+r", low):
+            parts.append(
+                "**Jessore:** spellings like *Jashore* or *Joshore* are treated like *Jessore* for matching."
+            )
+            break
+    if not parts:
+        parts.append(
+            "**Spelling:** the assistant maps common typos (e.g. Chittagong ↔ Chattogram). "
+            "If you still see nothing, the route may use a different stop name in our data — try the city shown on the operator schedule."
+        )
+    return parts[0]
+
+
 _FALSE_ORIGINS = frozenset(
     {
         "want",
@@ -159,10 +183,12 @@ def format_nl_bus_reply(parsed: ParsedNaturalBusQuery, trips: list) -> str:
         else " *(no date in your message — used **today** for the search)*"
     )
     if not trips:
+        hint = _no_trips_spelling_hint(parsed.frm, parsed.to)
         return (
             f"I searched **{parsed.frm} → {parsed.to}** on **{parsed.on_date.isoformat()}**{date_note} "
-            "and found **no matching trips** on that calendar day (stops must appear in order on the same route). "
-            "Try another date or check spelling.\n\n"
+            "and found **no matching trips** on that calendar day (stops must appear **in order** on the same route). "
+            "Try another date, a nearby stop, or check spelling.\n\n"
+            + (f"{hint}\n\n" if hint else "")
         )
     lines: list[str] = [
         f"Here are **{len(trips)}** trip(s) for **{parsed.frm} → {parsed.to}** on "

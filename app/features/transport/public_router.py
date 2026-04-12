@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.api.deps import get_current_user, require_roles
 from app.db.session import SessionLocal, get_db
@@ -302,18 +302,19 @@ async def list_my_bookings(
             )
         )
 
+    # joinedload: one SQL round-trip (selectinload would issue extra queries per remote DB RTT).
     result = await db.execute(
         select(Booking)
         .options(
-            selectinload(Booking.lines),
-            selectinload(Booking.trip).selectinload(Trip.bus),
-            selectinload(Booking.trip).selectinload(Trip.route),
+            joinedload(Booking.lines),
+            joinedload(Booking.trip).joinedload(Trip.bus),
+            joinedload(Booking.trip).joinedload(Trip.route),
         )
         .where(or_(*visibility))
         .order_by(Booking.created_at.desc())
         .limit(300)
     )
-    rows = result.scalars().unique().all()
+    rows = result.unique().scalars().all()
     return [booking_me_to_out(b, list(b.lines), b.trip) for b in rows]
 
 

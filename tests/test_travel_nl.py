@@ -7,6 +7,7 @@ from app.features.assistant.travel_nl import (
     parse_natural_bus_query,
     should_run_live_bus_search,
 )
+from app.features.transport.service import route_path_matches
 
 
 def test_parse_faridpur_to_madhukhali_with_buses_keyword():
@@ -40,6 +41,17 @@ def test_parse_tomorrow():
 def test_no_parse_without_route_signal():
     q = "I want a refund for my ticket"
     assert parse_natural_bus_query(q) is None
+
+
+def test_route_path_matches_chitagong_typo_to_chattogram():
+    path = ["Dhaka", "Comilla", "Chattogram"]
+    assert route_path_matches(path, "Dhaka", "Chitagong") is True
+    assert route_path_matches(path, "dhaka", "chittagong") is True
+
+
+def test_route_path_matches_jashore_typo():
+    path = ["Jessore", "Khulna"]
+    assert route_path_matches(path, "Jashore", "Khulna") is True
 
 
 def test_detect_weather_timing_intent():

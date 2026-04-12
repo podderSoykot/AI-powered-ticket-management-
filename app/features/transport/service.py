@@ -12,6 +12,7 @@ import segno
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from difflib import SequenceMatcher
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -45,9 +46,23 @@ from app.features.transport.schemas import (
 from app.features.users.model import User
 
 # Normalized spellings treated as the same stop for search and segment checks.
+# Include common typos (e.g. ``chitagong``) so NLP search still matches DB routes.
 _STOP_SYNONYMS: tuple[frozenset[str], ...] = (
-    frozenset({"jessore", "joshore", "jashore"}),
-    frozenset({"chittagong", "chattogram"}),
+    frozenset({"jessore", "joshore", "jashore", "jessor", "jesshore"}),
+    frozenset(
+        {
+            "chittagong",
+            "chattogram",
+            "chitagong",
+            "chittagang",
+            "chatogram",
+            "chattagong",
+            "chitogram",
+            "chittogram",
+            "chittogong",
+            "chattragram",
+        }
+    ),
 )
 
 
@@ -55,12 +70,25 @@ def _norm(s: str) -> str:
     return (s or "").strip().lower()
 
 
+def _canonical_stop_key(place: str) -> str:
+    """Map any known synonym / typo variant to a stable token for equality."""
+    n = _norm(place)
+    for i, g in enumerate(_STOP_SYNONYMS):
+        if n in g:
+            return f"::__stop_syn_{i}__::"
+    return n
+
+
 def _same_stop(a: str, b: str) -> bool:
     na, nb = _norm(a), _norm(b)
     if na == nb:
         return True
-    for g in _STOP_SYNONYMS:
-        if na in g and nb in g:
+    ca, cb = _canonical_stop_key(a), _canonical_stop_key(b)
+    if ca == cb:
+        return True
+    # Light fuzzy match for long single-token place names (misspellings not in synonym sets).
+    if min(len(na), len(nb)) >= 4 and max(len(na), len(nb)) <= 22:
+        if SequenceMatcher(None, na, nb).ratio() >= 0.9:
             return True
     return False
 
