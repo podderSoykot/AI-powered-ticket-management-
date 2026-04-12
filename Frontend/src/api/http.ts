@@ -1,4 +1,4 @@
-import { apiUrl } from "../config";
+import { API_BASE, apiUrl } from "../config";
 
 const TOKEN_KEY = "access_token";
 
@@ -42,9 +42,12 @@ export async function apiFetch<T>(
       body: json !== undefined ? JSON.stringify(json) : rest.body,
     });
   } catch (e) {
+    const prodMissingBase = import.meta.env.PROD && !API_BASE;
     const hint =
       e instanceof TypeError
-        ? "Network error (is the API running? For local dev use `npm run dev` so /api is proxied, or set VITE_API_BASE to your API origin for cross-origin builds.)"
+        ? prodMissingBase
+          ? "This site was built without VITE_API_BASE, so the browser never calls your backend. In Vercel: Project → Settings → Environment Variables → add VITE_API_BASE = https://YOUR-API.onrender.com (no trailing slash), apply to Production, then redeploy."
+          : "Could not reach the API (network/CORS). If the UI is hosted on Vercel, set VITE_API_BASE to your API origin and redeploy. For local development run `npm run dev` so /api is proxied. Also confirm the API allows this origin in CORS and is online."
         : e instanceof Error
           ? e.message
           : "Request could not be sent";
