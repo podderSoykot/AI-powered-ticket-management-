@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -66,7 +67,13 @@ class Settings(BaseSettings):
             return t.rstrip("/")
 
         parsed = [_one(x) for x in self.cors_origins.split(",") if _one(x)]
-        merged: list[str] = list(dict.fromkeys([*parsed, *self._CORS_FALLBACK_ORIGINS]))
+        # Render sets this to the public service URL (e.g. https://svc.onrender.com). Merging it
+        # keeps Swagger “Try it out” working even if CORS_ORIGIN_REGEX was overridden incorrectly.
+        render_public = _one(os.environ.get("RENDER_EXTERNAL_URL", ""))
+        if render_public and not render_public.startswith("http"):
+            render_public = f"https://{render_public.lstrip('/')}"
+        extra: list[str] = [render_public] if render_public.startswith("https://") else []
+        merged: list[str] = list(dict.fromkeys([*parsed, *extra, *self._CORS_FALLBACK_ORIGINS]))
         return merged
 
     @property
