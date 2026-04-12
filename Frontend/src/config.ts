@@ -1,14 +1,13 @@
 /**
- * API origin for browser requests.
- * - Empty: same-origin `/api/...` (Vite dev server proxies `/api` → FastAPI).
- * - Production on Vercel: set `VITE_API_BASE` to your API origin (e.g. `https://….onrender.com`)
- *   in Vercel → Settings → Environment Variables, **and** redeploy. Optional fallback in `vercel.json` `build.env`.
+ * API base URL for `fetch`.
+ * - Dev, unset: relative `/api/...` → Vite proxy → local FastAPI (see `vite.config.ts`).
+ * - Production: `vite.config.ts` injects `__API_ORIGIN__` when `VITE_API_BASE` is missing.
+ * Override anywhere: set `VITE_API_BASE` (no trailing slash, no `/api` suffix).
  */
 function normalizeApiBase(raw: string | undefined): string {
   let s = (raw ?? "").trim();
   if (!s) return "";
   s = s.replace(/\/+$/, "");
-  // Common mistake: paste full API prefix — paths already include `/api/v1`
   for (const suffix of ["/api/v1", "/api"]) {
     if (s.toLowerCase().endsWith(suffix)) {
       s = s.slice(0, -suffix.length).replace(/\/+$/, "");
@@ -17,22 +16,14 @@ function normalizeApiBase(raw: string | undefined): string {
   return s;
 }
 
-const rawBase = normalizeApiBase(import.meta.env.VITE_API_BASE as string | undefined);
-
-if (import.meta.env.PROD && !rawBase.trim()) {
-  console.error(
-    "[API] VITE_API_BASE is missing. The UI will call /api on this host and requests will fail. " +
-      "Add VITE_API_BASE=https://your-api-host in Vercel env (Production + Preview), then redeploy.",
-  );
-}
+const rawBase = normalizeApiBase(
+  (import.meta.env.VITE_API_BASE as string | undefined)?.trim() || __API_ORIGIN__,
+);
 
 export const API_BASE = rawBase;
 
 if (import.meta.env.PROD && typeof window !== "undefined") {
-  console.info(
-    "[API] VITE_API_BASE at build time:",
-    API_BASE || "(empty — browser will call /api on this host; set env on Vercel and redeploy)",
-  );
+  console.info("[API] fetch base:", API_BASE || "(empty)");
 }
 
 export function apiUrl(path: string): string {

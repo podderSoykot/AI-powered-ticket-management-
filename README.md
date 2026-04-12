@@ -9,8 +9,8 @@ The backend is **FastAPI** with **PostgreSQL** and **Redis**; the UI is **React 
 | Environment | URL |
 |-------------|-----|
 | **Frontend** (Vercel — Bus tickets UI) | [https://ai-powered-ticket-management.vercel.app/](https://ai-powered-ticket-management.vercel.app/) |
-| **Backend API** (Render — FastAPI) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
-| **OpenAPI / Swagger** | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
+| **Backend API** (Render — FastAPI) | [https://ai-ticket-8bpb.onrender.com/](https://ai-ticket-8bpb.onrender.com/) |
+| **OpenAPI / Swagger** | [https://ai-ticket-8bpb.onrender.com/docs](https://ai-ticket-8bpb.onrender.com/docs) |
 
 **Vercel → API:** set **`VITE_API_BASE`** (no trailing slash, no `/api` suffix) for **Production** and **Preview**, then **redeploy**. `Frontend/vercel.json` also sets a default `build.env` for this repo’s Render URL (dashboard vars override it). Step-by-step: **[docs/VERCEL.md](docs/VERCEL.md)**. **Render → CORS:** `CORS_ORIGINS` must include `https://ai-powered-ticket-management.vercel.app`; keep `CORS_ORIGIN_REGEX` for preview URLs (see `.env.example`).
 
@@ -130,8 +130,8 @@ Full environment reference: **`.env.example`**. User-facing flows: **`docs/USER_
 |------|-----|
 | GitHub repository | `<your-repo-link>` |
 | Live frontend (Vercel) | [https://ai-powered-ticket-management.vercel.app/](https://ai-powered-ticket-management.vercel.app/) |
-| Live backend API (Render) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
-| API docs (Swagger) | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
+| Live backend API (Render) | [https://ai-ticket-8bpb.onrender.com/](https://ai-ticket-8bpb.onrender.com/) |
+| API docs (Swagger) | [https://ai-ticket-8bpb.onrender.com/docs](https://ai-ticket-8bpb.onrender.com/docs) |
 | Portfolio / resume | `<optional>` |
 
 **Demo credentials** (after seed / bootstrap): document admin, agent, and customer test accounts here for reviewers.

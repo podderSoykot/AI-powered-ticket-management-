@@ -42,23 +42,25 @@ export async function apiFetch<T>(
       body: json !== undefined ? JSON.stringify(json) : rest.body,
     });
   } catch (e) {
-    const prodMissingBase = import.meta.env.PROD && !API_BASE;
     const origin = typeof window !== "undefined" ? window.location.origin : "";
+    const prodMissingBase = import.meta.env.PROD && !API_BASE;
     let hint: string;
     if (e instanceof TypeError) {
       if (prodMissingBase) {
         hint =
-          "This site was built without VITE_API_BASE, so requests go to this host (/api) instead of your API. " +
-          "In Vercel: Settings → Environment Variables → VITE_API_BASE = https://YOUR-API.onrender.com (no trailing slash, no /api suffix). " +
-          "Enable for Production and Preview, then Redeploy. If the project Root Directory is the repo root, use the root vercel.json in this repo or set Root Directory to Frontend.";
+          "This production build has no API base URL. Redeploy from the current repo (vite.config.ts embeds a default), or set VITE_API_BASE on Vercel for Production and Preview, then redeploy.";
       } else if (API_BASE) {
         hint =
-          `Could not reach the API at ${API_BASE} (browser blocked the request — often CORS or the API is down). ` +
-          `This page's origin is: ${origin || "(unknown)"}. On Render, set CORS_ORIGINS to include that origin exactly (https, no trailing slash). ` +
-          `For Vercel preview URLs (*.vercel.app), keep CORS_ORIGIN_REGEX set (see repo .env.example) or add each preview origin. Then redeploy the API.`;
+          `Request to ${API_BASE} failed from origin ${origin || "(unknown)"}. ` +
+          `If this is a browser app on another host, add that exact origin to CORS_ORIGINS on the API (and CORS_ORIGIN_REGEX for *.vercel.app previews). ` +
+          `If the API host is wrong, set VITE_API_BASE and rebuild.`;
+      } else if (import.meta.env.DEV) {
+        hint =
+          "Cannot reach the API. From the repo root run: uvicorn main:app --reload --port 8000 (or set VITE_DEV_PROXY_TARGET in Frontend/.env.local). " +
+          "Or set VITE_API_BASE=https://your-api.onrender.com in Frontend/.env.local and restart npm run dev.";
       } else {
         hint =
-          "Could not reach the API. For local dev run `npm run dev` so /api is proxied to FastAPI. For production, set VITE_API_BASE and redeploy.";
+          "Cannot reach the API. Redeploy the frontend from an up-to-date clone, or set VITE_API_BASE on your host.";
       }
     } else if (e instanceof Error) {
       hint = e.message;
@@ -91,8 +93,7 @@ export async function apiFetch<T>(
             return JSON.stringify(x);
           })
           .join("; ");
-      }
-      else if (typeof d === "string") msg = d;
+      } else if (typeof d === "string") msg = d;
       else msg = JSON.stringify(d);
     }
     throw new ApiError(msg || "Request failed", res.status, data);
