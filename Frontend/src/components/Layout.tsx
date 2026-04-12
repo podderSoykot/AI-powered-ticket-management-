@@ -16,6 +16,7 @@ export function Layout() {
           <NavLink to="/" end>
             Search
           </NavLink>
+          <NavLink to="/support-assistant">Support AI</NavLink>
           {user && (
             <>
               <NavLink to="/bookings">My bookings</NavLink>
