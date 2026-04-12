@@ -64,7 +64,8 @@ export function AdminUsersPage() {
   const load = useCallback(async () => {
     setErr(null);
     try {
-      const list = await adminListUsers();
+      const page = await adminListUsers();
+      const list = page.items;
       setRows(list);
       const d: Record<number, Role> = {};
       for (const u of list) d[u.id] = u.role as Role;

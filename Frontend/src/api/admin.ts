@@ -7,6 +7,7 @@ import type {
   BookingAdminRow,
   CommissionPayoutRequestOut,
   DashboardResponse,
+  OffsetPage,
   UserAdminUpdatePayload,
   UserOut,
 } from "./types";
@@ -23,9 +24,16 @@ export async function fetchDashboard(): Promise<DashboardResponse> {
   return apiFetch<DashboardResponse>("/api/v1/admin/dashboard");
 }
 
-export async function adminListUsers(role?: string): Promise<UserOut[]> {
-  const q = role ? `?role=${encodeURIComponent(role)}` : "";
-  return apiFetch<UserOut[]>(`/api/v1/admin/users${q}`);
+export async function adminListUsers(
+  role?: string,
+  limit = 500,
+  offset = 0
+): Promise<OffsetPage<UserOut>> {
+  const p = new URLSearchParams();
+  if (role) p.set("role", role);
+  p.set("limit", String(limit));
+  p.set("offset", String(offset));
+  return apiFetch<OffsetPage<UserOut>>(`/api/v1/admin/users?${p.toString()}`);
 }
 
 export async function adminUploadAgentPhoto(file: File): Promise<{ profile_image_url: string }> {

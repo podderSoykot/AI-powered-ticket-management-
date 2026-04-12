@@ -138,3 +138,36 @@ async def ensure_tickets_ai_columns(conn: AsyncConnection) -> None:
             await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_confidence FLOAT"))
         if "ai_model_used" not in cols:
             await conn.execute(text("ALTER TABLE tickets ADD COLUMN ai_model_used VARCHAR(120)"))
+
+
+async def ensure_perf_indexes(conn: AsyncConnection) -> None:
+    """Idempotent indexes for common filters, sorts, and joins (list/search/bookings)."""
+    url = settings.database_url.lower()
+    if is_postgres_backend(settings.database_url):
+        stmts = [
+            "CREATE INDEX IF NOT EXISTS ix_trip_seats_trip_id_status ON trip_seats (trip_id, status)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_created_at ON tickets (created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets (status)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_created_by ON tickets (created_by)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_user_id ON transport_bookings (user_id)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_trip_id ON transport_bookings (trip_id)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_created_at ON transport_bookings (created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS ix_booking_lines_passenger_email_lower ON booking_lines ((lower(passenger_email)))",
+            "CREATE INDEX IF NOT EXISTS ix_users_role ON users (role)",
+        ]
+        for s in stmts:
+            await conn.execute(text(s))
+        return
+    if "sqlite" in url:
+        for s in (
+            "CREATE INDEX IF NOT EXISTS ix_trip_seats_trip_id_status ON trip_seats (trip_id, status)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_created_at ON tickets (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets (status)",
+            "CREATE INDEX IF NOT EXISTS ix_tickets_created_by ON tickets (created_by)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_user_id ON transport_bookings (user_id)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_trip_id ON transport_bookings (trip_id)",
+            "CREATE INDEX IF NOT EXISTS ix_transport_bookings_created_at ON transport_bookings (created_at)",
+            "CREATE INDEX IF NOT EXISTS ix_booking_lines_passenger_email ON booking_lines (passenger_email)",
+            "CREATE INDEX IF NOT EXISTS ix_users_role ON users (role)",
+        ):
+            await conn.execute(text(s))

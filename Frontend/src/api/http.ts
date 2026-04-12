@@ -47,7 +47,7 @@ export async function apiFetch<T>(
       e instanceof TypeError
         ? prodMissingBase
           ? "This site was built without VITE_API_BASE, so the browser never calls your backend. In Vercel: Project → Settings → Environment Variables → add VITE_API_BASE = https://YOUR-API.onrender.com (no trailing slash), apply to Production, then redeploy."
-          : "Could not reach the API (network/CORS). If the UI is hosted on Vercel, set VITE_API_BASE to your API origin and redeploy. For local development run `npm run dev` so /api is proxied. Also confirm the API allows this origin in CORS and is online."
+          : "Could not reach the API (network/CORS). On Vercel: set VITE_API_BASE for Production *and* Preview, then redeploy. The API must allow this page's origin (preview URLs like *-abc123.vercel.app need CORS regex or an updated allow-list). For local dev run `npm run dev` so /api is proxied."
         : e instanceof Error
           ? e.message
           : "Request could not be sent";

@@ -149,3 +149,12 @@ class StaffUserCreate(BaseModel):
         elif self.agent_profile is not None:
             raise ValueError("agent_profile must be omitted when role is admin")
         return self
+
+
+class UserListPage(BaseModel):
+    """Paginated admin user directory."""
+
+    items: list[UserOut]
+    total: int
+    limit: int
+    offset: int

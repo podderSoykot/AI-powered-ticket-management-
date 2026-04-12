@@ -96,3 +96,12 @@ class TicketOut(BaseModel):
         return (self.created_at + timedelta(hours=sla_hours)).isoformat()
 
     model_config = {"from_attributes": True}
+
+
+class TicketListPage(BaseModel):
+    """Paginated staff ticket directory."""
+
+    items: list[TicketOut]
+    total: int
+    limit: int
+    offset: int

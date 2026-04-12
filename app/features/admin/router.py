@@ -25,6 +25,7 @@ from app.features.users.schemas import (
     AgentPhotoUploadOut,
     StaffUserCreate,
     UserAdminUpdate,
+    UserListPage,
     UserOut,
     UserRolePatch,
 )
@@ -124,17 +125,34 @@ async def dashboard(
 # --- User directory & access (brainstorm: staff provisioning, RBAC, audit-friendly IDs) ---
 
 
-@router.get("/users", response_model=list[UserOut])
+@router.get("/users", response_model=UserListPage)
 async def admin_list_users(
     role: str | None = Query(default=None, description="Filter by role"),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _: User = Depends(require_roles("admin")),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(User).order_by(User.id)
+    filters = []
     if role:
-        stmt = stmt.where(User.role == role.strip())
-    rows = await db.execute(stmt.options(selectinload(User.agent_profile)))
-    return list(rows.scalars().unique().all())
+        filters.append(User.role == role.strip())
+    count_stmt = select(func.count(User.id))
+    if filters:
+        count_stmt = count_stmt.where(*filters)
+    total = await db.scalar(count_stmt)
+
+    stmt = select(User).order_by(User.id)
+    if filters:
+        stmt = stmt.where(*filters)
+    stmt = stmt.options(selectinload(User.agent_profile)).limit(limit).offset(offset)
+    rows = await db.execute(stmt)
+    items = list(rows.scalars().unique().all())
+    return UserListPage(
+        items=items,
+        total=int(total or 0),
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post("/uploads/agent-photo", response_model=AgentPhotoUploadOut)

@@ -23,6 +23,7 @@ from app.db.base import Base
 from app.db.bootstrap_admin import ensure_bootstrap_admin
 from app.db.ensure_schema import (
     ensure_buses_registration_columns,
+    ensure_perf_indexes,
     ensure_tickets_ai_columns,
     ensure_transport_bookings_agent_columns,
     ensure_transport_bookings_segment_columns,
@@ -44,6 +45,7 @@ async def migrate() -> None:
         await ensure_transport_bookings_agent_columns(conn)
         await ensure_tickets_ai_columns(conn)
         await ensure_users_avatar_url_column(conn)
+        await ensure_perf_indexes(conn)
     await ensure_bootstrap_admin()
 
 

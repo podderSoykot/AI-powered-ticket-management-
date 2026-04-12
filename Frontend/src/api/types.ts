@@ -133,6 +133,14 @@ export type AgentProfileOut = {
   mobile_number: string;
 };
 
+/** Paginated list envelope (tickets, users, admin transport lists). */
+export type OffsetPage<T> = {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
 /** PATCH /admin/users/{id} — include at least one field. */
 export type UserAdminUpdatePayload = {
   email?: string;
