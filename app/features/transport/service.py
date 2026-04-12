@@ -43,6 +43,7 @@ from app.features.transport.schemas import (
     TripSeatCell,
     TripSeatMapOut,
 )
+from app.features.media.router import avatar_url_if_file_exists
 from app.features.users.model import User
 
 # Normalized spellings treated as the same stop for search and segment checks.
@@ -475,7 +476,8 @@ async def create_booking(
 
 
 async def user_avatar_public_url_for(session: AsyncSession, user_id: int) -> str | None:
-    return await session.scalar(select(User.avatar_url).where(User.id == user_id))
+    raw = await session.scalar(select(User.avatar_url).where(User.id == user_id))
+    return avatar_url_if_file_exists(raw)
 
 
 def build_ticket_out(

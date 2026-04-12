@@ -30,6 +30,13 @@ class UserOut(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @model_validator(mode="after")
+    def _omit_missing_local_avatar(self) -> Self:
+        from app.features.media.router import avatar_url_if_file_exists
+
+        self.avatar_url = avatar_url_if_file_exists(self.avatar_url)
+        return self
+
 
 class UserSelfUpdate(BaseModel):
     """PATCH ``/users/me`` — change your own name, email, and/or password."""

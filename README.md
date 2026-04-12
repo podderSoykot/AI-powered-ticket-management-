@@ -1,145 +1,143 @@
 # AI-Powered Ticket Management
 
-Bus ticketing, **support tickets**, and an **AI travel / support assistant** — a full-stack app with a **FastAPI** API (async SQLAlchemy + PostgreSQL + Redis) and a **React + Vite** frontend.
+Role-based **customer support ticketing** plus **bus trip booking**, built for the **AI-First Software Engineer** assessment at **IT Magnet** (candidate: **Soykot Podder**).
+
+The backend is **FastAPI** with **PostgreSQL** and **Redis**; the UI is **React + TypeScript + Vite**. Support tickets are enriched with **AI classification** (OpenAI when configured, otherwise a deterministic fallback). A **conversational assistant** helps passengers with travel questions and can link to an open support ticket.
+
+### Live deployment
+
+| Environment | URL |
+|-------------|-----|
+| **Frontend** (Vercel — Bus tickets UI) | [https://ai-powered-ticket-management.vercel.app/](https://ai-powered-ticket-management.vercel.app/) |
+| **Backend API** (Render — FastAPI) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
+| **OpenAPI / Swagger** | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
+
+Production UI should set **`VITE_API_BASE`** on Vercel to the Render API origin above so the browser calls the deployed API (see `Frontend/src/config.ts`).
 
 ---
 
-## Screenshots
+## Features
 
-| Passenger login | Travel assistant (chat) | Admin |
-| :-------------: | :---------------------: | :---: |
-| ![Passenger login](image/Passanger_login.PNG) | ![Assistant chat](image/chat.PNG) | ![Admin dashboard](image/Admin.PNG) |
+### Support tickets
 
-*Figures: sign-in, in-app **Help** assistant, and **Admin** operations area.*
+- Create tickets with rich optional **booking context** (route, seats, payment, operator, etc.) for AI and staff.
+- **Status** workflow (`open`, `in progress`, `resolved`, `closed`), **priority**, **category**, assignment to agents.
+- **Admin dashboard**: aggregates by status, priority, department queue, sentiment; user and ticket management.
+- **Caching** for ticket list reads (Redis) with invalidation on writes.
 
----
+### AI
 
-## What this repo includes
+- **On create**: classifies the ticket into **primary category**, **multi-label issues**, **priority**, **sentiment**, suggested **routing department**, and **extracted entities** (e.g. bus name, route, travel date). Stored on the ticket for audit and analytics.
+- **OpenAI** (`gpt-4o-mini` by default, JSON mode) when `OPENAI_API_KEY` is set; on failure or missing key, **keyword / rules-based** classifier.
+- **Assistant** (`/api/v1/assistant/chat`): contextual replies using the same classifier plus intents; optional linked support ticket; natural-language **bus search** hooks where implemented.
 
-- **Accounts:** register, login, JWT-protected routes; roles `admin`, `agent`, `customer`.
-- **Transport:** buses, routes, trips, seat maps, bookings, agent desk flows, trip search (with Redis-backed caching where configured).
-- **Support tickets:** create and track tickets; AI-assisted classification and routing metadata when `OPENAI_API_KEY` is set (keyword fallback otherwise).
-- **Assistant:** `/support-assistant` full page + floating **Help** chat — natural-language bus search, weather/timing tips, optional pasted-ticket scan, and ticket drafting (sign-in to file).
+### Bus transport (product module)
+
+- **Routes, buses, trips**, seat maps (`available` / `booked` / `reserved`).
+- **Online booking** (customers) and **counter sales** (agents: walk-in / linked buyer), payment states, **printable HTML ticket** with QR-related payload.
+- **Agent commission** tracking and payout requests; admin transport CRUD.
+- **Concurrent seat safety**: selected `trip_seats` rows are locked with `SELECT … FOR UPDATE` during booking; first transaction to commit wins; the other request receives a clear “seat not available” style error. **`UNIQUE (trip_id, seat_number)`** on seat rows. Requires a transactional SQL engine (**PostgreSQL** recommended).
+
+### Platform
+
+- **JWT** authentication; roles `admin`, `agent`, `customer`.
+- **Profile avatars** (shown on printable bus tickets when set); agent KYC-style **agent_profiles** for counter staff.
+- **CORS** tuned for local Vite and Vercel (including preview URL regex).
+- **Idempotency-Key** header on transport booking POST for safe retries.
 
 ---
 
 ## Tech stack
 
-| Layer | Choice |
-|--------|--------|
-| API | FastAPI, Pydantic v2, `uvicorn` |
-| Database | PostgreSQL via `asyncpg` + SQLAlchemy 2.0 async |
-| Cache | Redis (`redis.asyncio`) — trip search cache, idempotency, etc. |
-| Auth | JWT (`python-jose`), bcrypt passwords |
-| Frontend | React 18, Vite, React Router |
-| AI (optional) | OpenAI HTTP API for classification + chat when key is present |
+| Layer | Choices |
+|--------|---------|
+| **API** | Python 3, **FastAPI**, Pydantic v2, **Uvicorn** |
+| **ORM / DB** | **SQLAlchemy 2** (async), **asyncpg**, PostgreSQL |
+| **Cache** | **Redis** (ticket list cache, booking idempotency, transport search cache) |
+| **Auth** | JWT (python-jose), bcrypt passwords |
+| **AI / HTTP** | **httpx** → OpenAI Chat Completions (optional); structured Pydantic outputs |
+| **Extras** | segno (QR-related payloads), python-multipart, email-validator |
+| **Frontend** | **React 18**, **TypeScript**, **Vite 5**, **React Router 6** |
+| **Ops** | Lifespan schema ensure + `create_all`; optional bootstrap admin from env |
+
+Dependencies: see `requirements.txt` (backend) and `Frontend/package.json` (frontend).
 
 ---
 
-## Quick start
+## System design (separate document)
 
-### Prerequisites
+Architecture (C4-style context, containers, components), UML sequence diagrams for ticket creation and concurrent seat booking, and the logical data model (ER, table inventory, integrity rules) live in:
 
-- **Python 3.11+**
-- **Node.js 18+** (for the frontend)
-- **Docker** (for PostgreSQL + Redis), or your own instances
+**[docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md)**
 
-### 1. Clone and environment
+Diagrams are Mermaid-based; they render on GitHub or can be exported from [mermaid.live](https://mermaid.live).
 
-```bash
-git clone <your-fork-or-repo-url>
-cd AI-powered-ticket-management-
-```
+---
 
-Copy env templates and edit values:
+## API surface (summary)
 
-- Repo root: copy [`.env.example`](.env.example) → `.env` (database, Redis, JWT, optional `OPENAI_API_KEY`, CORS, bootstrap admin, etc.).
-- Frontend: copy [`Frontend/.env.example`](Frontend/.env.example) → `Frontend/.env` — set `VITE_API_BASE` to your API URL in production (e.g. `https://your-api.onrender.com` with **no** trailing slash).
+Base path: **`/api/v1`**.
 
-### 2. Start PostgreSQL and Redis
+- **Auth**: register, login, JWT bearer on protected routes.
+- **Tickets**: CRUD-style listing and updates for roles; create runs **AI classification** pipeline.
+- **Admin**: dashboard metrics, users, tickets, transport admin, commission payouts, media helpers.
+- **Transport**: public trip search/detail, bookings (with optional `Idempotency-Key`), my bookings, printable ticket HTML, agent cash confirm, commission account.
+- **Assistant**: chat endpoint returning reply + structured analysis.
+- **OpenAPI**: `/docs` (Swagger) when the API is running.
 
-```bash
-docker compose up -d postgres redis
-```
+---
 
-(Or use the full stack including the API container: `docker compose up -d` — see [`docker-compose.yml`](docker-compose.yml).)
+## Local development
 
-### 3. Backend
+**Prerequisites:** Python 3.11+, Node 18+, PostgreSQL, Redis.
 
-```bash
+**Backend** (repo root):
+
+```sh
 python -m venv .venv
-# Windows PowerShell:
-.venv\Scripts\Activate.ps1
+.venv\Scripts\activate   # Windows
 pip install -r requirements.txt
-uvicorn main:app --reload --host 127.0.0.1 --port 8000
+cp .env.example .env    # edit DATABASE_URL, REDIS_URL, JWT_SECRET_KEY, optional OPENAI_API_KEY
+uvicorn main:app --reload --port 8000
 ```
 
-- **OpenAPI:** [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)
-- On first startup the app runs lightweight schema ensure steps (see `app/db/ensure_schema.py`).
+**Frontend** (`Frontend/`):
 
-### 4. Frontend
-
-```bash
+```sh
 cd Frontend
 npm install
 npm run dev
 ```
 
-Open [http://localhost:5173](http://localhost:5173). With the default Vite proxy, `/api` is forwarded to `http://127.0.0.1:8000`.
+By default the Vite dev server proxies **`/api`** to the backend (see `Frontend/vite.config.ts`). For production builds, set **`VITE_API_BASE`** to your API origin (see `Frontend/src/config.ts`).
 
----
-
-## Configuration highlights
-
-| Variable | Purpose |
-|----------|---------|
-| `DATABASE_URL` | Async PostgreSQL URL (see `.env.example` for `asyncpg` form). |
-| `REDIS_URL` | Cache and helpers; tune timeouts via `REDIS_*` in `.env.example` if Redis is slow or remote. |
-| `JWT_SECRET_KEY` | **Must** be strong in production. |
-| `OPENAI_API_KEY` | Optional; richer ticket classification and assistant replies. |
-| `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` | Optional first admin seed in dev. |
-| `VITE_API_BASE` | Frontend-only: production API origin for the browser. |
-
----
-
-## Tests
-
-```bash
-pytest
-```
-
----
-
-## Repository layout (short)
-
-```text
-main.py                 # ASGI app entry (re-exports app)
-app/                    # FastAPI routers, features, DB, services
-Frontend/               # Vite + React UI
-image/                  # README screenshots (login, chat, admin)
-docker-compose.yml      # Postgres, Redis, optional API service
-```
+Full environment reference: **`.env.example`**. User-facing flows: **`docs/USER_GUIDE.md`**, admin: **`docs/ADMIN_GUIDE.md`**.
 
 ---
 
 ## Deployment notes
 
-- **API:** any ASGI host (Render, Fly, Docker, etc.) with `DATABASE_URL` and `REDIS_URL` reachable from the API process.
-- **Frontend (e.g. Vercel):** set `VITE_API_BASE` to the public API URL and ensure the API **CORS** settings allow your site origin (see `CORS_ORIGINS` / `CORS_ORIGIN_REGEX` in `.env.example`).
+- **API**: any ASGI host (e.g. Render, Railway, Fly) with `DATABASE_URL` and `REDIS_URL` set; run `uvicorn main:app`.
+- **Frontend**: static build (`npm run build` in `Frontend/`) on Vercel or similar; set **`VITE_API_BASE`** to the public API URL.
+- **CORS**: set `CORS_ORIGINS` and, for Vercel previews, `CORS_ORIGIN_REGEX` as in `.env.example`.
+- **Uploads (`MEDIA_ROOT`)**: user avatars and agent photos are stored on the **local filesystem** under `uploads/` by default. On hosts with an **ephemeral disk** (typical Render web services), files disappear on redeploy while `users.avatar_url` may still point at old paths — the API then omits broken avatar URLs in JSON and tickets; for durable avatars attach a **persistent disk** to the service or use object storage (S3/R2) and store public URLs.
 
 ---
 
-## Documentation
+## Submission links (fill in)
 
-| Guide | Description |
-|--------|-------------|
-| [User guide](docs/USER_GUIDE.md) | Passengers: search, book, **My bookings**, profile, assistant & Help chat. |
-| [Admin guide](docs/ADMIN_GUIDE.md) | Admins: dashboard, buses, routes, trips, bookings, commissions, users. |
+| Item | URL |
+|------|-----|
+| GitHub repository | `<your-repo-link>` |
+| Live frontend (Vercel) | [https://ai-powered-ticket-management.vercel.app/](https://ai-powered-ticket-management.vercel.app/) |
+| Live backend API (Render) | [https://ai-powered-ticket-management-8lgt.onrender.com/](https://ai-powered-ticket-management-8lgt.onrender.com/) |
+| API docs (Swagger) | [https://ai-powered-ticket-management-8lgt.onrender.com/docs](https://ai-powered-ticket-management-8lgt.onrender.com/docs) |
+| Portfolio / resume | `<optional>` |
+
+**Demo credentials** (after seed / bootstrap): document admin, agent, and customer test accounts here for reviewers.
 
 ---
 
-## Credits
+## License / attribution
 
-Built as an **AI-first ticket and transport** demo: support routing, bus search, and passenger-facing assistant in one codebase.
-
-If you add more screenshots, place them under [`image/`](image/) and extend the table above — use **relative paths** like `image/yourfile.png` so they render on GitHub.
+Assessment submission — IT Magnet **AI-First Software Engineer** track.

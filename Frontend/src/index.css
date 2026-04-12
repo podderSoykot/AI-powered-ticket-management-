@@ -1034,6 +1034,13 @@ input.input-invalid {
 .booking-item__footer {
   margin-top: 0.65rem;
 }
+.booking-item__footer--actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
 
 .commission-summary {
   display: grid;
